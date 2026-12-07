@@ -45,7 +45,7 @@ import java.util.UUID;
 
 /**
  * Shared transactional state-transition orchestrator invoked identically by checkout
- * callback verification, Razorpay webhook processing, and scheduled recovery.
+ * verification, Cashfree webhook processing, and scheduled recovery.
  *
  * <p>Always acquires row locks in canonical order:
  * {@code inventory_reservations -> booking_details -> payment_attempts}.
@@ -188,7 +188,7 @@ public class PaymentOrchestrationService {
         paymentRecord.setPaymentAttemptId(attempt.getId());
         paymentRecord.setAmountPaise(details.amountPaise());
         paymentRecord.setCurrency(details.currency());
-        paymentRecord.setPaymentMethod(attempt.isSimulated() ? PaymentMethod.SIMULATED_GATEWAY : PaymentMethod.RAZORPAY);
+        paymentRecord.setPaymentMethod(attempt.isSimulated() ? PaymentMethod.SIMULATED_GATEWAY : PaymentMethod.CASHFREE);
         paymentRecord.setVerificationType(attempt.isSimulated()
                 ? PaymentVerificationType.SIMULATED_DEV
                 : PaymentVerificationType.GATEWAY_VERIFIED);
@@ -453,6 +453,7 @@ public class PaymentOrchestrationService {
                         pa.getGatewayName(),
                         pa.isSimulated(),
                         pa.getGatewayOrderId(),
+                        pa.getPaymentSessionId(),
                         pa.getGatewayPaymentId(),
                         pa.getAmountPaise(),
                         pa.getCurrency(),

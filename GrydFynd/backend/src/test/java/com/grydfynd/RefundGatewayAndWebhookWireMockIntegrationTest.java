@@ -61,9 +61,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ActiveProfiles("test")
 class RefundGatewayAndWebhookWireMockIntegrationTest {
 
-    private static final String KEY_ID = "rzp_test_rf_key";
-    private static final String KEY_SECRET = "rzp_test_rf_secret_123456";
-    private static final String WEBHOOK_SECRET = "rzp_test_rf_wh_secret_123456";
+    private static final String APP_ID = "cf_test_rf_app_id";
+    private static final String SECRET_KEY = "cf_test_rf_secret_123456";
     private static final ZoneId IST = ZoneId.of("Asia/Kolkata");
 
     @RegisterExtension
@@ -76,12 +75,14 @@ class RefundGatewayAndWebhookWireMockIntegrationTest {
         registry.add("grydfynd.payment.gateway-enabled", () -> "true");
         registry.add("grydfynd.payment.simulated-gateway-enabled", () -> "false");
         registry.add("grydfynd.payment.production-refund-enabled", () -> "false");
-        registry.add("grydfynd.payment.razorpay.base-url", () -> wireMock.baseUrl());
-        registry.add("grydfynd.payment.razorpay.key-id", () -> KEY_ID);
-        registry.add("grydfynd.payment.razorpay.key-secret", () -> KEY_SECRET);
-        registry.add("grydfynd.payment.razorpay.webhook-secret", () -> WEBHOOK_SECRET);
-        registry.add("grydfynd.payment.razorpay.connect-timeout-ms", () -> "500");
-        registry.add("grydfynd.payment.razorpay.read-timeout-ms", () -> "600");
+        registry.add("grydfynd.payment.cashfree.mode", () -> "sandbox");
+        registry.add("grydfynd.payment.cashfree.base-url", () -> wireMock.baseUrl());
+        registry.add("grydfynd.payment.cashfree.api-version", () -> "2025-01-01");
+        registry.add("grydfynd.payment.cashfree.app-id", () -> APP_ID);
+        registry.add("grydfynd.payment.cashfree.secret-key", () -> SECRET_KEY);
+        registry.add("grydfynd.payment.cashfree.webhook-secret", () -> SECRET_KEY);
+        registry.add("grydfynd.payment.cashfree.connect-timeout-ms", () -> "500");
+        registry.add("grydfynd.payment.cashfree.read-timeout-ms", () -> "600");
     }
 
     @Autowired private MockMvc mockMvc;
@@ -151,13 +152,13 @@ class RefundGatewayAndWebhookWireMockIntegrationTest {
         BookingDetails booking = createHoldFor(customer, hour);
 
         String uid = UUID.randomUUID().toString().substring(0, 6);
-        String gwOrderId = "order_rf_" + sfx + "_" + uid;
-        String gwPayId = "pay_rf_" + sfx + "_" + uid;
+        String gwOrderId = "cf_ord_rf_" + sfx + "_" + uid;
+        String gwPayId = "9100" + Math.abs(uid.hashCode() % 100000);
 
         wireMock.stubFor(WireMock.post(urlEqualTo("/orders"))
-                .willReturn(okJson("{\"id\":\"" + gwOrderId + "\",\"amount\":100000,\"currency\":\"INR\",\"status\":\"created\",\"receipt\":\"" + booking.getBookingReference() + "\"}")));
-        wireMock.stubFor(WireMock.get(urlEqualTo("/payments/" + gwPayId))
-                .willReturn(okJson("{\"id\":\"" + gwPayId + "\",\"order_id\":\"" + gwOrderId + "\",\"amount\":100000,\"currency\":\"INR\",\"status\":\"captured\",\"captured\":true,\"method\":\"upi\"}")));
+                .willReturn(okJson("{\"order_id\":\"" + gwOrderId + "\",\"payment_session_id\":\"sess_" + uid + "\",\"order_amount\":1000.00,\"order_currency\":\"INR\",\"order_status\":\"ACTIVE\"}")));
+        wireMock.stubFor(WireMock.get(urlEqualTo("/orders/" + gwOrderId + "/payments"))
+                .willReturn(okJson("[{\"cf_payment_id\":" + gwPayId + ",\"order_id\":\"" + gwOrderId + "\",\"payment_amount\":1000.00,\"payment_currency\":\"INR\",\"payment_status\":\"SUCCESS\",\"is_captured\":true,\"payment_group\":\"upi\"}]")));
 
         mockMvc.perform(post("/api/v1/payments/orders")
                         .header("Authorization", "Bearer " + tokCustomer)
@@ -166,12 +167,10 @@ class RefundGatewayAndWebhookWireMockIntegrationTest {
                         .content("{\"bookingId\":\"" + booking.getId() + "\"}"))
                 .andExpect(status().isCreated());
 
-        String sig = HmacSignatureVerifier.computeHmacSha256Hex(gwOrderId + "|" + gwPayId, KEY_SECRET);
         mockMvc.perform(post("/api/v1/payments/verify")
                         .header("Authorization", "Bearer " + tokCustomer)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"bookingId\":\"" + booking.getId() + "\",\"gatewayOrderId\":\"" + gwOrderId
-                                + "\",\"gatewayPaymentId\":\"" + gwPayId + "\",\"gatewaySignature\":\"" + sig + "\"}"))
+                        .content("{\"bookingId\":\"" + booking.getId() + "\",\"gatewayOrderId\":\"" + gwOrderId + "\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.bookingStatus").value("CONFIRMED"));
 
@@ -180,14 +179,13 @@ class RefundGatewayAndWebhookWireMockIntegrationTest {
     }
 
     @Test
-    void paidCancellation_dispatchesRazorpayRefund_releasesSlot_andAllowsRebooking() throws Exception {
+    void paidCancellation_dispatchesCashfreeRefund_releasesSlot_andAllowsRebooking() throws Exception {
         PaidSetup setup = createCapturedGatewayBooking(8, "cxl1");
-        String gwRefundId = "rfnd_wm_full_" + UUID.randomUUID().toString().substring(0, 6);
+        String cfRefundId = "1553" + new Random().nextInt(1000, 9999);
 
-        wireMock.stubFor(WireMock.post(urlEqualTo("/payments/" + setup.gwPayId() + "/refund"))
-                .willReturn(okJson("{\"id\":\"" + gwRefundId + "\",\"payment_id\":\"" + setup.gwPayId()
-                        + "\",\"amount\":100000,\"currency\":\"INR\",\"status\":\"processed\",\"created_at\":"
-                        + Instant.now().getEpochSecond() + "}")));
+        wireMock.stubFor(WireMock.post(urlEqualTo("/orders/" + setup.gwOrderId() + "/refunds"))
+                .willReturn(okJson("{\"cf_refund_id\":\"" + cfRefundId + "\",\"cf_payment_id\":\"" + setup.gwPayId()
+                        + "\",\"order_id\":\"" + setup.gwOrderId() + "\",\"refund_id\":\"RFND-TEST\",\"refund_amount\":1000.00,\"refund_currency\":\"INR\",\"refund_status\":\"SUCCESS\",\"processed_at\":\"2026-01-11T18:10:00+05:30\"}")));
 
         mockMvc.perform(post("/api/v1/bookings/" + setup.booking().getId() + "/cancellation-preview")
                         .header("Authorization", "Bearer " + tokCustomer))
@@ -207,7 +205,7 @@ class RefundGatewayAndWebhookWireMockIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].refundStatus").value("PROCESSED"))
-                .andExpect(jsonPath("$[0].gatewayRefundId").value(gwRefundId))
+                .andExpect(jsonPath("$[0].gatewayRefundId").value(cfRefundId))
                 .andExpect(jsonPath("$[0].verificationType").value("GATEWAY_VERIFIED"));
 
         BookingDetails rebooked = createHoldFor(customer, 8);
@@ -223,12 +221,12 @@ class RefundGatewayAndWebhookWireMockIntegrationTest {
     @Test
     void gatewayTimeoutDuringRefundDispatch_marksReconciliationRequired_andRecoversWithoutDuplicateRefund() throws Exception {
         PaidSetup setup = createCapturedGatewayBooking(10, "tmo1");
-        String gwRefundId = "rfnd_wm_rec_" + UUID.randomUUID().toString().substring(0, 6);
+        String cfRefundId = "1554" + new Random().nextInt(1000, 9999);
 
-        wireMock.stubFor(WireMock.post(urlEqualTo("/payments/" + setup.gwPayId() + "/refund"))
+        wireMock.stubFor(WireMock.post(urlEqualTo("/orders/" + setup.gwOrderId() + "/refunds"))
                 .inScenario("RefundTimeout")
                 .whenScenarioStateIs(Scenario.STARTED)
-                .willReturn(aResponse().withFixedDelay(1200).withStatus(200).withBody("{\"id\":\"late\"}")));
+                .willReturn(aResponse().withFixedDelay(1200).withStatus(200).withBody("{\"cf_refund_id\":\"late\"}")));
 
         MvcResult createRes = mockMvc.perform(post("/api/v1/tenants/" + tenant.getId() + "/refunds/gateway")
                         .header("Authorization", "Bearer " + tokOwner)
@@ -244,18 +242,18 @@ class RefundGatewayAndWebhookWireMockIntegrationTest {
         String refundRef = createdJson.path("refundReference").asText();
         UUID refundId = UUID.fromString(createdJson.path("refundId").asText());
 
-        wireMock.stubFor(WireMock.get(urlEqualTo("/payments/" + setup.gwPayId() + "/refunds"))
-                .willReturn(okJson("{\"items\":[{\"id\":\"" + gwRefundId + "\",\"payment_id\":\"" + setup.gwPayId()
-                        + "\",\"amount\":40000,\"currency\":\"INR\",\"status\":\"processed\",\"notes\":{\"refund_reference\":\""
-                        + refundRef + "\"}}]}")));
+        wireMock.stubFor(WireMock.get(urlEqualTo("/orders/" + setup.gwOrderId() + "/refunds/" + refundRef))
+                .willReturn(okJson("{\"cf_refund_id\":\"" + cfRefundId + "\",\"cf_payment_id\":\"" + setup.gwPayId()
+                        + "\",\"order_id\":\"" + setup.gwOrderId() + "\",\"refund_id\":\"" + refundRef
+                        + "\",\"refund_amount\":400.00,\"refund_currency\":\"INR\",\"refund_status\":\"SUCCESS\"}")));
 
         mockMvc.perform(post("/api/v1/tenants/" + tenant.getId() + "/refunds/" + refundId + "/reconcile")
                         .header("Authorization", "Bearer " + tokOwner))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.refundStatus").value("PROCESSED"))
-                .andExpect(jsonPath("$.gatewayRefundId").value(gwRefundId));
+                .andExpect(jsonPath("$.gatewayRefundId").value(cfRefundId));
 
-        wireMock.verify(1, postRequestedFor(urlEqualTo("/payments/" + setup.gwPayId() + "/refund")));
+        wireMock.verify(1, postRequestedFor(urlEqualTo("/orders/" + setup.gwOrderId() + "/refunds")));
 
         mockMvc.perform(post("/api/v1/tenants/" + tenant.getId() + "/refunds/gateway")
                         .header("Authorization", "Bearer " + tokOwner)
@@ -270,12 +268,12 @@ class RefundGatewayAndWebhookWireMockIntegrationTest {
     void pendingRefundWebhook_nonRegression_forgedSignatureRejection_andRetryAfterFailure() throws Exception {
         PaidSetup setup = createCapturedGatewayBooking(12, "wh1");
         String uidWh = UUID.randomUUID().toString().substring(0, 6);
-        String gwRefundIdFail = "rfnd_wm_fail_" + uidWh;
-        String gwRefundIdRetry = "rfnd_wm_retry_" + uidWh;
+        String cfRefundIdFail = "1555" + new Random().nextInt(1000, 9999);
+        String cfRefundIdRetry = "1556" + new Random().nextInt(1000, 9999);
 
-        wireMock.stubFor(WireMock.post(urlEqualTo("/payments/" + setup.gwPayId() + "/refund"))
-                .willReturn(okJson("{\"id\":\"" + gwRefundIdFail + "\",\"payment_id\":\"" + setup.gwPayId()
-                        + "\",\"amount\":50000,\"currency\":\"INR\",\"status\":\"pending\"}")));
+        wireMock.stubFor(WireMock.post(urlEqualTo("/orders/" + setup.gwOrderId() + "/refunds"))
+                .willReturn(okJson("{\"cf_refund_id\":\"" + cfRefundIdFail + "\",\"cf_payment_id\":\"" + setup.gwPayId()
+                        + "\",\"order_id\":\"" + setup.gwOrderId() + "\",\"refund_id\":\"RFND-PEND-1\",\"refund_amount\":500.00,\"refund_currency\":\"INR\",\"refund_status\":\"PENDING\"}")));
 
         MvcResult pendingRes = mockMvc.perform(post("/api/v1/tenants/" + tenant.getId() + "/refunds/gateway")
                         .header("Authorization", "Bearer " + tokOwner)
@@ -287,12 +285,18 @@ class RefundGatewayAndWebhookWireMockIntegrationTest {
                 .andExpect(jsonPath("$.refundStatus").value("PROCESSING"))
                 .andReturn();
 
-        UUID failedRefundId = UUID.fromString(objectMapper.readTree(pendingRes.getResponse().getContentAsString()).path("refundId").asText());
+        JsonNode pendingJson = objectMapper.readTree(pendingRes.getResponse().getContentAsString());
+        UUID failedRefundId = UUID.fromString(pendingJson.path("refundId").asText());
+        String failedRefundRef = pendingJson.path("refundReference").asText();
 
-        String failedWebhookBody = "{\"event\":\"refund.failed\",\"payload\":{\"refund\":{\"entity\":{\"id\":\""
-                + gwRefundIdFail + "\",\"payment_id\":\"" + setup.gwPayId() + "\",\"amount\":50000,\"currency\":\"INR\",\"status\":\"failed\",\"error_code\":\"BANK_DECLINE\",\"error_description\":\"Beneficiary account closed\"}}}}";
-        mockMvc.perform(post("/api/v1/webhooks/razorpay")
-                        .header("X-Razorpay-Signature", "forged_bad_sig")
+        String ts = "1733050000000";
+        String failedWebhookBody = "{\"type\":\"REFUND_STATUS_WEBHOOK\",\"data\":{\"refund\":{\"cf_refund_id\":"
+                + cfRefundIdFail + ",\"cf_payment_id\":" + setup.gwPayId() + ",\"order_id\":\"" + setup.gwOrderId()
+                + "\",\"refund_id\":\"" + failedRefundRef + "\",\"refund_amount\":500.00,\"refund_currency\":\"INR\",\"refund_status\":\"CANCELLED\",\"status_description\":\"Beneficiary account closed\"}}}";
+
+        mockMvc.perform(post("/api/v1/webhooks/cashfree")
+                        .header("x-webhook-signature", "forged_bad_sig")
+                        .header("x-webhook-timestamp", ts)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(failedWebhookBody))
                 .andExpect(status().isUnauthorized());
@@ -300,14 +304,16 @@ class RefundGatewayAndWebhookWireMockIntegrationTest {
         assertThat(refundRepository.findById(failedRefundId).orElseThrow().getRefundStatus())
                 .isEqualTo(RefundStatus.PROCESSING);
 
-        wireMock.stubFor(WireMock.get(urlEqualTo("/refunds/" + gwRefundIdFail))
-                .willReturn(okJson("{\"id\":\"" + gwRefundIdFail + "\",\"payment_id\":\"" + setup.gwPayId()
-                        + "\",\"amount\":50000,\"currency\":\"INR\",\"status\":\"failed\",\"error_code\":\"BANK_DECLINE\",\"error_description\":\"Beneficiary account closed\"}")));
+        wireMock.stubFor(WireMock.get(urlEqualTo("/orders/" + setup.gwOrderId() + "/refunds/" + failedRefundRef))
+                .willReturn(okJson("{\"cf_refund_id\":" + cfRefundIdFail + ",\"cf_payment_id\":" + setup.gwPayId()
+                        + ",\"order_id\":\"" + setup.gwOrderId() + "\",\"refund_id\":\"" + failedRefundRef
+                        + "\",\"refund_amount\":500.00,\"refund_currency\":\"INR\",\"refund_status\":\"CANCELLED\",\"status_description\":\"Beneficiary account closed\"}")));
 
-        String validSig = HmacSignatureVerifier.computeHmacSha256Hex(failedWebhookBody, WEBHOOK_SECRET);
-        mockMvc.perform(post("/api/v1/webhooks/razorpay")
-                        .header("X-Razorpay-Signature", validSig)
-                        .header("X-Razorpay-Event-Id", "evt_rfnd_fail_" + uidWh)
+        String validSig = HmacSignatureVerifier.computeHmacSha256Base64(ts + failedWebhookBody, SECRET_KEY);
+        mockMvc.perform(post("/api/v1/webhooks/cashfree")
+                        .header("x-webhook-signature", validSig)
+                        .header("x-webhook-timestamp", ts)
+                        .header("x-idempotency-key", "evt_rfnd_fail_" + uidWh)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(failedWebhookBody))
                 .andExpect(status().isOk())
@@ -315,25 +321,29 @@ class RefundGatewayAndWebhookWireMockIntegrationTest {
 
         Refund failedRow = refundRepository.findById(failedRefundId).orElseThrow();
         assertThat(failedRow.getRefundStatus()).isEqualTo(RefundStatus.FAILED);
-        assertThat(failedRow.getFailureCode()).isEqualTo("BANK_DECLINE");
+        assertThat(failedRow.getFailureCode()).isEqualTo("CANCELLED");
 
-        wireMock.stubFor(WireMock.get(urlEqualTo("/refunds/" + gwRefundIdFail))
-                .willReturn(okJson("{\"id\":\"" + gwRefundIdFail + "\",\"payment_id\":\"" + setup.gwPayId()
-                        + "\",\"amount\":50000,\"currency\":\"INR\",\"status\":\"pending\"}")));
-        String createdBody = "{\"event\":\"refund.created\",\"payload\":{\"refund\":{\"entity\":{\"id\":\""
-                + gwRefundIdFail + "\",\"payment_id\":\"" + setup.gwPayId() + "\",\"amount\":50000,\"currency\":\"INR\",\"status\":\"pending\"}}}}";
-        mockMvc.perform(post("/api/v1/webhooks/razorpay")
-                        .header("X-Razorpay-Signature", HmacSignatureVerifier.computeHmacSha256Hex(createdBody, WEBHOOK_SECRET))
-                        .header("X-Razorpay-Event-Id", "evt_rfnd_ooo_" + uidWh)
+        // Out-of-order PENDING webhook must not regress terminal FAILED status
+        wireMock.stubFor(WireMock.get(urlEqualTo("/orders/" + setup.gwOrderId() + "/refunds/" + failedRefundRef))
+                .willReturn(okJson("{\"cf_refund_id\":" + cfRefundIdFail + ",\"cf_payment_id\":" + setup.gwPayId()
+                        + ",\"order_id\":\"" + setup.gwOrderId() + "\",\"refund_id\":\"" + failedRefundRef
+                        + "\",\"refund_amount\":500.00,\"refund_currency\":\"INR\",\"refund_status\":\"PENDING\"}")));
+        String pendingBody = "{\"type\":\"REFUND_STATUS_WEBHOOK\",\"data\":{\"refund\":{\"cf_refund_id\":"
+                + cfRefundIdFail + ",\"cf_payment_id\":" + setup.gwPayId() + ",\"order_id\":\"" + setup.gwOrderId()
+                + "\",\"refund_id\":\"" + failedRefundRef + "\",\"refund_amount\":500.00,\"refund_currency\":\"INR\",\"refund_status\":\"PENDING\"}}}";
+        mockMvc.perform(post("/api/v1/webhooks/cashfree")
+                        .header("x-webhook-signature", HmacSignatureVerifier.computeHmacSha256Base64(ts + pendingBody, SECRET_KEY))
+                        .header("x-webhook-timestamp", ts)
+                        .header("x-idempotency-key", "evt_rfnd_ooo_" + uidWh)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(createdBody))
+                        .content(pendingBody))
                 .andExpect(status().isOk());
         assertThat(refundRepository.findById(failedRefundId).orElseThrow().getRefundStatus())
                 .isEqualTo(RefundStatus.FAILED);
 
-        wireMock.stubFor(WireMock.post(urlEqualTo("/payments/" + setup.gwPayId() + "/refund"))
-                .willReturn(okJson("{\"id\":\"" + gwRefundIdRetry + "\",\"payment_id\":\"" + setup.gwPayId()
-                        + "\",\"amount\":50000,\"currency\":\"INR\",\"status\":\"processed\"}")));
+        wireMock.stubFor(WireMock.post(urlEqualTo("/orders/" + setup.gwOrderId() + "/refunds"))
+                .willReturn(okJson("{\"cf_refund_id\":\"" + cfRefundIdRetry + "\",\"cf_payment_id\":\"" + setup.gwPayId()
+                        + "\",\"order_id\":\"" + setup.gwOrderId() + "\",\"refund_id\":\"RFND-RETRY-1\",\"refund_amount\":500.00,\"refund_currency\":\"INR\",\"refund_status\":\"SUCCESS\"}")));
 
         mockMvc.perform(post("/api/v1/tenants/" + tenant.getId() + "/refunds/" + failedRefundId + "/retry")
                         .header("Authorization", "Bearer " + tokOwner)
@@ -341,17 +351,21 @@ class RefundGatewayAndWebhookWireMockIntegrationTest {
                         .content("{\"notes\":\"Customer updated UPI handle\",\"dispatchImmediately\":true}"))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.refundStatus").value("PROCESSED"))
-                .andExpect(jsonPath("$.gatewayRefundId").value(gwRefundIdRetry));
+                .andExpect(jsonPath("$.gatewayRefundId").value(cfRefundIdRetry));
 
-        String unmatchedGwId = "rfnd_unmatched_999";
-        wireMock.stubFor(WireMock.get(urlEqualTo("/refunds/" + unmatchedGwId))
-                .willReturn(okJson("{\"id\":\"" + unmatchedGwId + "\",\"payment_id\":\"" + setup.gwPayId()
-                        + "\",\"amount\":10000,\"currency\":\"INR\",\"status\":\"processed\"}")));
-        String unmatchedBody = "{\"event\":\"refund.processed\",\"payload\":{\"refund\":{\"entity\":{\"id\":\""
-                + unmatchedGwId + "\",\"payment_id\":\"" + setup.gwPayId() + "\",\"amount\":10000,\"currency\":\"INR\",\"status\":\"processed\"}}}}";
-        mockMvc.perform(post("/api/v1/webhooks/razorpay")
-                        .header("X-Razorpay-Signature", HmacSignatureVerifier.computeHmacSha256Hex(unmatchedBody, WEBHOOK_SECRET))
-                        .header("X-Razorpay-Event-Id", "evt_rfnd_unmatched_999")
+        String unmatchedGwId = "99999999";
+        String unmatchedRef = "RFND-UNMATCHED-999";
+        wireMock.stubFor(WireMock.get(urlEqualTo("/orders/" + setup.gwOrderId() + "/refunds/" + unmatchedRef))
+                .willReturn(okJson("{\"cf_refund_id\":" + unmatchedGwId + ",\"cf_payment_id\":" + setup.gwPayId()
+                        + ",\"order_id\":\"" + setup.gwOrderId() + "\",\"refund_id\":\"" + unmatchedRef
+                        + "\",\"refund_amount\":100.00,\"refund_currency\":\"INR\",\"refund_status\":\"SUCCESS\"}")));
+        String unmatchedBody = "{\"type\":\"REFUND_STATUS_WEBHOOK\",\"data\":{\"refund\":{\"cf_refund_id\":"
+                + unmatchedGwId + ",\"cf_payment_id\":" + setup.gwPayId() + ",\"order_id\":\"" + setup.gwOrderId()
+                + "\",\"refund_id\":\"" + unmatchedRef + "\",\"refund_amount\":100.00,\"refund_currency\":\"INR\",\"refund_status\":\"SUCCESS\"}}}";
+        mockMvc.perform(post("/api/v1/webhooks/cashfree")
+                        .header("x-webhook-signature", HmacSignatureVerifier.computeHmacSha256Base64(ts + unmatchedBody, SECRET_KEY))
+                        .header("x-webhook-timestamp", ts)
+                        .header("x-idempotency-key", "evt_rfnd_unmatched_999")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(unmatchedBody))
                 .andExpect(status().isOk());

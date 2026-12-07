@@ -27,7 +27,7 @@ public class PaymentProperties {
     private int reconciliationInitialDelaySeconds = 30;
     private int reconciliationMaxDelaySeconds = 900;
     private int reconciliationMaxAttempts = 10;
-    private Razorpay razorpay = new Razorpay();
+    private Cashfree cashfree = new Cashfree();
 
     public PaymentProperties(Environment environment) {
         this.environment = environment;
@@ -53,9 +53,14 @@ public class PaymentProperties {
                     "Production refund execution requires gateway to be enabled.");
         }
         if (gatewayEnabled) {
-            if (isBlank(razorpay.getKeyId()) || isBlank(razorpay.getKeySecret()) || isBlank(razorpay.getWebhookSecret())) {
+            if (isBlank(cashfree.getAppId()) || isBlank(cashfree.getSecretKey())) {
                 throw new IllegalStateException(
-                        "Online payment gateway is enabled, but Razorpay credentials (key-id, key-secret, webhook-secret) are incomplete.");
+                        "Online payment gateway is enabled, but Cashfree credentials (app-id, secret-key) are incomplete.");
+            }
+            String mode = cashfree.getMode() != null ? cashfree.getMode().trim().toLowerCase() : "";
+            if (!"sandbox".equals(mode) && !"production".equals(mode)) {
+                throw new IllegalStateException(
+                        "CASHFREE_MODE (grydfynd.payment.cashfree.mode) must be 'sandbox' or 'production'.");
             }
         }
     }
@@ -92,28 +97,34 @@ public class PaymentProperties {
     public void setWebhookRetryDelaySeconds(int webhookRetryDelaySeconds) { this.webhookRetryDelaySeconds = webhookRetryDelaySeconds; }
     public int getWebhookMaxRetries() { return webhookMaxRetries; }
     public void setWebhookMaxRetries(int webhookMaxRetries) { this.webhookMaxRetries = webhookMaxRetries; }
-    public Razorpay getRazorpay() { return razorpay; }
-    public void setRazorpay(Razorpay razorpay) { this.razorpay = razorpay; }
+    public Cashfree getCashfree() { return cashfree; }
+    public void setCashfree(Cashfree cashfree) { this.cashfree = cashfree; }
 
-    public static class Razorpay {
-        private boolean testMode = true;
-        private String baseUrl = "https://api.razorpay.com/v1";
-        private String keyId = "";
-        private String keySecret = "";
+    public static class Cashfree {
+        private String mode = "sandbox";
+        private String baseUrl = "https://sandbox.cashfree.com/pg";
+        private String apiVersion = "2025-01-01";
+        private String appId = "";
+        private String secretKey = "";
         private String webhookSecret = "";
+        private String frontendBaseUrl = "http://localhost:3000";
         private int connectTimeoutMs = 5000;
         private int readTimeoutMs = 10000;
 
-        public boolean isTestMode() { return testMode; }
-        public void setTestMode(boolean testMode) { this.testMode = testMode; }
+        public String getMode() { return mode; }
+        public void setMode(String mode) { this.mode = mode; }
         public String getBaseUrl() { return baseUrl; }
         public void setBaseUrl(String baseUrl) { this.baseUrl = baseUrl; }
-        public String getKeyId() { return keyId; }
-        public void setKeyId(String keyId) { this.keyId = keyId; }
-        public String getKeySecret() { return keySecret; }
-        public void setKeySecret(String keySecret) { this.keySecret = keySecret; }
+        public String getApiVersion() { return apiVersion; }
+        public void setApiVersion(String apiVersion) { this.apiVersion = apiVersion; }
+        public String getAppId() { return appId; }
+        public void setAppId(String appId) { this.appId = appId; }
+        public String getSecretKey() { return secretKey; }
+        public void setSecretKey(String secretKey) { this.secretKey = secretKey; }
         public String getWebhookSecret() { return webhookSecret; }
         public void setWebhookSecret(String webhookSecret) { this.webhookSecret = webhookSecret; }
+        public String getFrontendBaseUrl() { return frontendBaseUrl; }
+        public void setFrontendBaseUrl(String frontendBaseUrl) { this.frontendBaseUrl = frontendBaseUrl; }
         public int getConnectTimeoutMs() { return connectTimeoutMs; }
         public void setConnectTimeoutMs(int connectTimeoutMs) { this.connectTimeoutMs = connectTimeoutMs; }
         public int getReadTimeoutMs() { return readTimeoutMs; }

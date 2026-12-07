@@ -18,6 +18,9 @@ spring:
     validate-on-migrate: true
 
 grydfynd:
+  security:
+    jwt:
+      secret: ${JWT_SECRET:grydfynd-test-profile-jwt-secret-key-at-least-32-bytes-long}
   booking:
     hold-duration-minutes: 10
     expiry-check-interval-ms: 60000
@@ -39,11 +42,13 @@ grydfynd:
     reconciliation-max-attempts: 10
     webhook-retry-delay-seconds: 15
     webhook-max-retries: 5
-    razorpay:
-      test-mode: true
-      base-url: https://api.razorpay.com/v1
-      key-id: ""
-      key-secret: ""
+    cashfree:
+      mode: sandbox
+      base-url: https://sandbox.cashfree.com/pg
+      api-version: 2025-01-01
+      app-id: ""
+      secret-key: ""
       webhook-secret: ""
+      frontend-base-url: http://localhost:3000
       connect-timeout-ms: 2000
       read-timeout-ms: 3000

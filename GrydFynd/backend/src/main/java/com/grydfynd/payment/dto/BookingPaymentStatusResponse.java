@@ -35,6 +35,7 @@ public record BookingPaymentStatusResponse(
             String gatewayName,
             boolean simulated,
             String gatewayOrderId,
+            String paymentSessionId,
             String gatewayPaymentId,
             int amountPaise,
             String currency,

@@ -9,12 +9,12 @@ spring:
   application:
     name: grydfynd-backend
   profiles:
-    active: dev
+    active: ${SPRING_PROFILES_ACTIVE:dev}
 
   datasource:
-    url: jdbc:postgresql://${DB_HOST:172.29.90.142}:${DB_PORT:5432}/${DB_NAME:grydfynd}
-    username: ${DB_USERNAME:grydfynd_user}
-    password: ${DB_PASSWORD:grydfynd_pass}
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:grydfynd}
+    username: ${DB_USERNAME:}
+    password: ${DB_PASSWORD:}
     driver-class-name: org.postgresql.Driver
     hikari:
       pool-name: GrydFyndHikariPool
@@ -45,6 +45,9 @@ spring:
     validate-on-migrate: true
     table: flyway_schema_history
 
+server:
+  port: ${SERVER_PORT:${PORT:8080}}
+
 # Spring Actuator — expose health and info endpoints
 management:
   endpoints:
@@ -54,10 +57,10 @@ management:
       base-path: /actuator
   endpoint:
     health:
-      show-details: always
+      show-details: when_authorized
   info:
     env:
-      enabled: true
+      enabled: false
 
 # Application info (shown at /actuator/info)
 info:
@@ -68,6 +71,15 @@ info:
 
 # GrydFynd custom configuration
 grydfynd:
+  security:
+    jwt:
+      secret: ${JWT_SECRET:}
+      issuer: ${JWT_ISSUER:grydfynd}
+      access-token-validity-minutes: ${JWT_ACCESS_TOKEN_VALIDITY_MINUTES:15}
+      refresh-token-validity-days: ${JWT_REFRESH_TOKEN_VALIDITY_DAYS:7}
+    cookie:
+      secure: ${COOKIE_SECURE:false}
+      same-site: ${COOKIE_SAME_SITE:Lax}
   cors:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000}
   booking:
@@ -91,14 +103,16 @@ grydfynd:
     reconciliation-max-attempts: ${PAYMENT_RECONCILIATION_MAX_ATTEMPTS:10}
     webhook-retry-delay-seconds: ${PAYMENT_WEBHOOK_RETRY_DELAY_SECONDS:15}
     webhook-max-retries: ${PAYMENT_WEBHOOK_MAX_RETRIES:5}
-    razorpay:
-      test-mode: ${RAZORPAY_TEST_MODE:true}
-      base-url: ${RAZORPAY_BASE_URL:https://api.razorpay.com/v1}
-      key-id: ${RAZORPAY_KEY_ID:}
-      key-secret: ${RAZORPAY_KEY_SECRET:}
-      webhook-secret: ${RAZORPAY_WEBHOOK_SECRET:}
-      connect-timeout-ms: ${RAZORPAY_CONNECT_TIMEOUT_MS:5000}
-      read-timeout-ms: ${RAZORPAY_READ_TIMEOUT_MS:10000}
+    cashfree:
+      mode: ${CASHFREE_MODE:sandbox}
+      base-url: ${CASHFREE_BASE_URL:https://sandbox.cashfree.com/pg}
+      api-version: ${CASHFREE_API_VERSION:2025-01-01}
+      app-id: ${CASHFREE_APP_ID:}
+      secret-key: ${CASHFREE_SECRET_KEY:}
+      webhook-secret: ${CASHFREE_WEBHOOK_SECRET:}
+      frontend-base-url: ${FRONTEND_BASE_URL:http://localhost:3000}
+      connect-timeout-ms: ${CASHFREE_CONNECT_TIMEOUT_MS:5000}
+      read-timeout-ms: ${CASHFREE_READ_TIMEOUT_MS:10000}
   calendar:
     max-range-days: ${CALENDAR_MAX_RANGE_DAYS:31}
     max-grounds: ${CALENDAR_MAX_GROUNDS:50}

@@ -3,6 +3,6 @@ package com.grydfynd.payment.enums;
 public enum PaymentMethod {
     CASH,
     UPI_OFFLINE,
-    RAZORPAY,
+    CASHFREE,
     SIMULATED_GATEWAY
 }

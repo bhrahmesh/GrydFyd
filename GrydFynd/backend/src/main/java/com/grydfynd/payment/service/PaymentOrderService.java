@@ -95,16 +95,19 @@ public class PaymentOrderService {
             boolean replayExisting,
             boolean expiredDuringCheck,
             UUID attemptId,
+            int attemptNumber,
             UUID bookingId,
             String bookingReference,
             String bookingStatus,
             String paymentOutcome,
             String attemptStatus,
             String gatewayOrderId,
+            String paymentSessionId,
             int amountPaise,
             String currency,
             Instant paymentDeadlineAt,
             Instant reservationExpiresAt,
+            UUID customerId,
             String customerName,
             String customerEmail,
             String customerPhone
@@ -141,8 +144,13 @@ public class PaymentOrderService {
                     phase1.attemptId(),
                     phase1.bookingId(),
                     phase1.bookingReference(),
+                    phase1.attemptNumber(),
                     phase1.amountPaise(),
                     phase1.currency(),
+                    phase1.customerId(),
+                    phase1.customerName(),
+                    phase1.customerEmail(),
+                    phase1.customerPhone(),
                     notes
             ));
         } catch (GatewayTimeoutException ex) {
@@ -153,12 +161,13 @@ public class PaymentOrderService {
             throw ex;
         }
 
-        // Phase 3: Persist returned gateway_order_id cleanly
+        // Phase 3: Persist returned gateway_order_id and payment_session_id cleanly
         PaymentAttempt updated = txTemplate.execute(status -> {
             PaymentAttempt attempt = attemptRepository.findByIdForUpdate(phase1.attemptId())
                     .orElseThrow(() -> new ResourceNotFoundException("Payment attempt not found"));
             Instant now = Instant.now();
             attempt.setGatewayOrderId(gatewayOrder.gatewayOrderId());
+            attempt.setPaymentSessionId(gatewayOrder.paymentSessionId());
             if (!attempt.getStatus().isTerminal()) {
                 attempt.setStatus(PaymentAttemptStatus.ORDER_CREATED);
             }
@@ -178,6 +187,7 @@ public class PaymentOrderService {
                 gateway.gatewayName(),
                 gateway.isSimulated(),
                 gatewayOrder.gatewayOrderId(),
+                gatewayOrder.paymentSessionId(),
                 gateway.publicCheckoutKey(),
                 phase1.amountPaise(),
                 phase1.currency(),
@@ -221,19 +231,22 @@ public class PaymentOrderService {
                     true,
                     false,
                     existing.getId(),
+                    existing.getAttemptNumber(),
                     booking.getId(),
                     booking.getBookingReference(),
                     reservation.getReservationStatus().name(),
                     booking.getPaymentOutcome().name(),
                     existing.getStatus().name(),
                     existing.getGatewayOrderId(),
+                    existing.getPaymentSessionId(),
                     existing.getAmountPaise(),
                     existing.getCurrency(),
                     reservation.getPaymentDeadlineAt(),
                     reservation.getExpiresAt(),
-                    booking.getCustomerName(),
-                    booking.getCustomerEmail(),
-                    booking.getCustomerPhone()
+                    actorUserId,
+                    booking.getCustomerName() != null ? booking.getCustomerName() : lookup.getCustomer().getFullName(),
+                    booking.getCustomerEmail() != null ? booking.getCustomerEmail() : lookup.getCustomer().getEmail(),
+                    booking.getCustomerPhone() != null ? booking.getCustomerPhone() : lookup.getCustomer().getPhone()
             );
         }
 
@@ -280,9 +293,9 @@ public class PaymentOrderService {
                     reservation.getEndTime()
             ));
 
-            return new Phase1Result(false, true, null, booking.getId(), booking.getBookingReference(),
+            return new Phase1Result(false, true, null, 0, booking.getId(), booking.getBookingReference(),
                     ReservationStatus.EXPIRED.name(), booking.getPaymentOutcome().name(),
-                    null, null, 0, booking.getCurrency(), null, null, null, null, null);
+                    null, null, null, 0, booking.getCurrency(), null, null, actorUserId, null, null, null);
         }
 
         int alreadyPaidPaise = paymentRecordRepository.sumRecordedAmountByBookingId(booking.getId());
@@ -359,23 +372,30 @@ public class PaymentOrderService {
             auditRepository.save(pendingEvent);
         }
 
+        String resolvedName = booking.getCustomerName() != null ? booking.getCustomerName() : lookup.getCustomer().getFullName();
+        String resolvedEmail = booking.getCustomerEmail() != null ? booking.getCustomerEmail() : lookup.getCustomer().getEmail();
+        String resolvedPhone = booking.getCustomerPhone() != null ? booking.getCustomerPhone() : lookup.getCustomer().getPhone();
+
         return new Phase1Result(
                 false,
                 false,
                 savedAttempt.getId(),
+                savedAttempt.getAttemptNumber(),
                 booking.getId(),
                 booking.getBookingReference(),
                 reservation.getReservationStatus().name(),
                 booking.getPaymentOutcome().name(),
                 savedAttempt.getStatus().name(),
                 null,
+                null,
                 payablePaise,
                 booking.getCurrency(),
                 reservation.getPaymentDeadlineAt(),
                 reservation.getExpiresAt(),
-                booking.getCustomerName(),
-                booking.getCustomerEmail(),
-                booking.getCustomerPhone()
+                actorUserId,
+                resolvedName,
+                resolvedEmail,
+                resolvedPhone
         );
     }
 
@@ -426,6 +446,7 @@ public class PaymentOrderService {
                 gateway.gatewayName(),
                 gateway.isSimulated(),
                 phase1.gatewayOrderId(),
+                phase1.paymentSessionId(),
                 gateway.publicCheckoutKey(),
                 phase1.amountPaise(),
                 phase1.currency(),

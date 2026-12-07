@@ -59,6 +59,9 @@ public class PaymentAttempt {
     @Column(name = "gateway_order_id", length = 100)
     private String gatewayOrderId;
 
+    @Column(name = "payment_session_id", columnDefinition = "TEXT")
+    private String paymentSessionId;
+
     @Column(name = "gateway_payment_id", length = 100)
     private String gatewayPaymentId;
 
@@ -128,6 +131,8 @@ public class PaymentAttempt {
     public void setStatus(PaymentAttemptStatus status) { this.status = status; }
     public String getGatewayOrderId() { return gatewayOrderId; }
     public void setGatewayOrderId(String gatewayOrderId) { this.gatewayOrderId = gatewayOrderId; }
+    public String getPaymentSessionId() { return paymentSessionId; }
+    public void setPaymentSessionId(String paymentSessionId) { this.paymentSessionId = paymentSessionId; }
     public String getGatewayPaymentId() { return gatewayPaymentId; }
     public void setGatewayPaymentId(String gatewayPaymentId) { this.gatewayPaymentId = gatewayPaymentId; }
     public String getGatewaySignature() { return gatewaySignature; }

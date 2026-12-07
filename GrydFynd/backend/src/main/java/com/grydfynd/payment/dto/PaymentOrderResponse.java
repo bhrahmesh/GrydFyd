@@ -13,6 +13,7 @@ public record PaymentOrderResponse(
         String gatewayName,
         boolean simulated,
         String gatewayOrderId,
+        String paymentSessionId,
         String checkoutKey,
         int amountPaise,
         String currency,

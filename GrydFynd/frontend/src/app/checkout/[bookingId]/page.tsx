@@ -23,9 +23,16 @@ import Footer from '@/components/ui/Footer';
 
 declare global {
   interface Window {
-    Razorpay?: new (options: Record<string, unknown>) => { open: () => void };
+    Cashfree?: (config: { mode: 'sandbox' | 'production' }) => {
+      checkout: (options: {
+        paymentSessionId: string;
+        redirectTarget?: '_self' | '_blank' | '_modal' | HTMLElement;
+      }) => Promise<{ error?: { message?: string }; redirect?: boolean; paymentDetails?: unknown }>;
+    };
   }
 }
+
+const CASHFREE_SDK_URL = 'https://sdk.cashfree.com/js/v3/cashfree.js';
 
 function formatPaise(paise: number): string {
   return `₹${(paise / 100).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
@@ -38,20 +45,20 @@ function generateIdempotencyKey(bookingId: string): string {
   return `pay-${bookingId.slice(0, 8)}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-async function loadRazorpayCheckoutScript(): Promise<boolean> {
+async function loadCashfreeSdkScript(): Promise<boolean> {
   if (typeof window === 'undefined') return false;
-  if (window.Razorpay) return true;
+  if (window.Cashfree) return true;
   return new Promise((resolve) => {
-    const existing = document.querySelector('script[src="https://checkout.razorpay.com/v1/checkout.js"]');
+    const existing = document.querySelector(`script[src="${CASHFREE_SDK_URL}"]`);
     if (existing) {
-      existing.addEventListener('load', () => resolve(Boolean(window.Razorpay)));
+      existing.addEventListener('load', () => resolve(Boolean(window.Cashfree)));
       existing.addEventListener('error', () => resolve(false));
       return;
     }
     const script = document.createElement('script');
-    script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+    script.src = CASHFREE_SDK_URL;
     script.async = true;
-    script.onload = () => resolve(Boolean(window.Razorpay));
+    script.onload = () => resolve(Boolean(window.Cashfree));
     script.onerror = () => resolve(false);
     document.body.appendChild(script);
   });
@@ -156,67 +163,39 @@ function CheckoutContent() {
     };
   }, [booking?.bookingStatus, paymentStatus?.latestAttempt?.status, hasPendingCompensation, isPolling, loadAll]);
 
-  const openRazorpayHostedCheckout = async (order: PaymentOrderResponse) => {
-    const loaded = await loadRazorpayCheckoutScript();
-    if (!loaded || !window.Razorpay) {
-      setError('Could not load Razorpay Checkout script. You can retry or refresh payment status.');
+  const openCashfreeHostedCheckout = async (order: PaymentOrderResponse) => {
+    if (!order.paymentSessionId) {
+      setError('Missing Cashfree payment session ID. Please retry payment.');
+      return;
+    }
+    const loaded = await loadCashfreeSdkScript();
+    if (!loaded || !window.Cashfree) {
+      setError('Could not load Cashfree Checkout SDK. Please check your connection and try again.');
       return;
     }
 
-    const rzp = new window.Razorpay({
-      key: order.checkoutKey,
-      amount: order.amountPaise,
-      currency: order.currency,
-      name: booking?.venueName || 'GrydFynd',
-      description: `Booking ${order.bookingReference}`,
-      order_id: order.gatewayOrderId,
-      prefill: {
-        name: order.customerName || undefined,
-        email: order.customerEmail || undefined,
-        contact: order.customerPhone || undefined,
-      },
-      handler: async (response: {
-        razorpay_payment_id: string;
-        razorpay_order_id: string;
-        razorpay_signature: string;
-      }) => {
-        setIsVerifying(true);
-        setError(null);
-        setStatusNotice('Verifying payment with Razorpay...');
-        const vRes = await verifyPayment({
-          bookingId: order.bookingId,
-          attemptId: order.attemptId,
-          gatewayOrderId: response.razorpay_order_id,
-          gatewayPaymentId: response.razorpay_payment_id,
-          gatewaySignature: response.razorpay_signature,
-        });
-        if (vRes.ok && vRes.data) {
-          setPaymentStatus(vRes.data);
-          await loadAll();
-          if (vRes.data.bookingStatus !== 'CONFIRMED') {
-            setIsPolling(true);
-            setStatusNotice('Payment verification pending final gateway confirmation. Polling...');
-          } else {
-            setStatusNotice(null);
-          }
-        } else if (!vRes.ok) {
-          setError(vRes.error ?? 'Payment verification failed');
-          await loadAll();
-        }
-        setIsVerifying(false);
-      },
-      modal: {
-        ondismiss: async () => {
-          setStatusNotice('Checkout window closed before completion. Your attempt remains recoverable until the payment deadline.');
-          await loadAll();
-        },
-      },
-    });
-    rzp.open();
+    const cashfreeMode = order.checkoutKey === 'production' ? 'production' : 'sandbox';
+    setStatusNotice('Opening Cashfree Checkout...');
+    try {
+      const cashfree = window.Cashfree({ mode: cashfreeMode });
+      const result = await cashfree.checkout({
+        paymentSessionId: order.paymentSessionId,
+        redirectTarget: '_self',
+      });
+      if (result?.error) {
+        setStatusNotice(null);
+        setError(result.error.message || 'Cashfree checkout could not be completed. You can retry before your hold expires.');
+        await loadAll();
+      }
+    } catch (err) {
+      setStatusNotice(null);
+      setError(err instanceof Error ? err.message : 'Failed to open Cashfree Checkout.');
+      await loadAll();
+    }
   };
 
   const handlePayNow = async (forceNewAttempt = false) => {
-    if (!booking) return;
+    if (!booking || isInitiating) return;
     setError(null);
     setStatusNotice(null);
 
@@ -227,7 +206,8 @@ function CheckoutContent() {
       existingAttempt &&
       existingAttempt.gatewayOrderId &&
       ['ORDER_CREATED', 'PENDING', 'AUTHORIZED'].includes(existingAttempt.status) &&
-      booking.bookingStatus === 'PAYMENT_PENDING'
+      booking.bookingStatus === 'PAYMENT_PENDING' &&
+      (existingAttempt.simulated || Boolean(existingAttempt.paymentSessionId))
     ) {
       const resumed: PaymentOrderResponse = {
         attemptId: existingAttempt.attemptId,
@@ -239,7 +219,8 @@ function CheckoutContent() {
         gatewayName: existingAttempt.gatewayName,
         simulated: existingAttempt.simulated,
         gatewayOrderId: existingAttempt.gatewayOrderId,
-        checkoutKey: paymentStatus.checkoutKey || '',
+        paymentSessionId: existingAttempt.paymentSessionId ?? null,
+        checkoutKey: paymentStatus.checkoutKey || 'sandbox',
         amountPaise: existingAttempt.amountPaise,
         currency: existingAttempt.currency,
         paymentDeadlineAt: paymentStatus.paymentDeadlineAt,
@@ -253,7 +234,7 @@ function CheckoutContent() {
       if (resumed.simulated) {
         setSimModalOpen(true);
       } else {
-        await openRazorpayHostedCheckout(resumed);
+        await openCashfreeHostedCheckout(resumed);
       }
       return;
     }
@@ -289,7 +270,7 @@ function CheckoutContent() {
     if (order.simulated) {
       setSimModalOpen(true);
     } else {
-      await openRazorpayHostedCheckout(order);
+      await openCashfreeHostedCheckout(order);
     }
   };
 
@@ -385,6 +366,31 @@ function CheckoutContent() {
     setIsCancelling(false);
   };
 
+  const handleRefreshStatus = async () => {
+    if (!booking) return;
+    setError(null);
+    const attempt = paymentStatus?.latestAttempt;
+    if (
+      attempt &&
+      attempt.gatewayOrderId &&
+      !attempt.simulated &&
+      booking.bookingStatus === 'PAYMENT_PENDING' &&
+      ['ORDER_CREATED', 'PENDING', 'AUTHORIZED', 'AMBIGUOUS'].includes(attempt.status)
+    ) {
+      setIsVerifying(true);
+      const vRes = await verifyPayment({
+        bookingId: booking.bookingId,
+        attemptId: attempt.attemptId,
+        gatewayOrderId: attempt.gatewayOrderId,
+      });
+      if (!vRes.ok) {
+        setError(vRes.error ?? 'Failed to verify payment status with Cashfree');
+      }
+      setIsVerifying(false);
+    }
+    await loadAll();
+  };
+
   const effectiveExpiresAt =
     paymentStatus?.paymentDeadlineAt || paymentStatus?.reservationExpiresAt || booking?.expiresAt;
   const effectiveServerTime = paymentStatus?.serverTime || booking?.serverTime;
@@ -424,7 +430,7 @@ function CheckoutContent() {
                     data-testid="simulated-gateway-banner"
                     className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-900"
                   >
-                    DEVELOPMENT SIMULATED GATEWAY — Non-production test checkout. Not a real Razorpay transaction.
+                    DEVELOPMENT SIMULATED GATEWAY — Non-production test checkout. Not a real Cashfree transaction.
                   </div>
                 )}
 
@@ -538,10 +544,11 @@ function CheckoutContent() {
                     <div className="flex gap-2 pt-1">
                       <button
                         type="button"
-                        onClick={() => loadAll()}
-                        className="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50"
+                        onClick={handleRefreshStatus}
+                        disabled={isVerifying || isInitiating}
+                        className="rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50"
                       >
-                        Refresh Payment Status
+                        {isVerifying ? 'Checking Cashfree...' : 'Refresh Payment Status'}
                       </button>
                       {latestAttempt.gatewayOrderId &&
                         ['ORDER_CREATED', 'PENDING', 'AUTHORIZED'].includes(latestAttempt.status) &&
@@ -736,7 +743,7 @@ function CheckoutContent() {
 
               <p className="text-xs text-amber-800">
                 Simulated outcomes mark payment records as <code>SIMULATED_DEV</code> and never fabricate{' '}
-                <code>GATEWAY_VERIFIED</code> Razorpay entries.
+                <code>GATEWAY_VERIFIED</code> Cashfree entries.
               </p>
 
               <div className="space-y-2">

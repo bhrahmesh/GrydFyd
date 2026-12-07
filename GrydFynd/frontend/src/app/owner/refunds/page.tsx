@@ -270,7 +270,7 @@ function OwnerRefundsContent() {
               className="rounded-lg border border-gray-300 px-2.5 py-1.5 bg-white"
             >
               <option value="">All Methods</option>
-              <option value="RAZORPAY">RAZORPAY</option>
+              <option value="CASHFREE">CASHFREE</option>
               <option value="SIMULATED_GATEWAY">SIMULATED_GATEWAY</option>
               <option value="CASH">CASH</option>
               <option value="UPI_OFFLINE">UPI_OFFLINE</option>

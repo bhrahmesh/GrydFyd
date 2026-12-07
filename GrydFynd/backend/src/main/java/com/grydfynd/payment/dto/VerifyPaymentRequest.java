@@ -10,8 +10,6 @@ public record VerifyPaymentRequest(
         UUID attemptId,
         @NotBlank(message = "gatewayOrderId is required")
         String gatewayOrderId,
-        @NotBlank(message = "gatewayPaymentId is required")
         String gatewayPaymentId,
-        @NotBlank(message = "gatewaySignature is required")
         String gatewaySignature
 ) {}

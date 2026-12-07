@@ -338,7 +338,7 @@ class SettlementAndDocumentIntegrationTest {
         pendingRefund.setPaymentRecord(pr);
         pendingRefund.setAmountPaise(30000);
         pendingRefund.setCurrency("INR");
-        pendingRefund.setRefundMethod(PaymentMethod.RAZORPAY);
+        pendingRefund.setRefundMethod(PaymentMethod.CASHFREE);
         pendingRefund.setVerificationType(PaymentVerificationType.GATEWAY_VERIFIED);
         pendingRefund.setRefundStatus(RefundStatus.REQUESTED);
         pendingRefund.setRefundReason(RefundReason.APPROVED_PARTIAL_REFUND);

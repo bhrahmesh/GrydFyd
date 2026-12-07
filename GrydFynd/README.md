@@ -1,7 +1,7 @@
 # GrydFynd — Smart Turf Booking & Management System
 
 > Multi-tenant SaaS platform connecting sports facility owners with players across India.
-> Prevents double bookings by treating the owner's calendar as the single source of truth.
+> Prevents double bookings using PostgreSQL 16 + PostGIS, slot exclusion constraints, and a two-phase reservation & Cashfree payment workflow.
 
 ---
 
@@ -10,7 +10,7 @@
 | Tool | Minimum Version | Install |
 |------|----------------|---------|
 | Java | 21+ | [adoptium.net](https://adoptium.net) |
-| Maven | 3.9+ | [maven.apache.org](https://maven.apache.org) or via Maven Wrapper |
+| Maven | 3.9+ | [maven.apache.org](https://maven.apache.org) or via Maven Wrapper (`./mvnw`) |
 | Node.js | 18+ | [nodejs.org](https://nodejs.org) |
 | npm | 9+ | Bundled with Node.js |
 | Docker Desktop | Latest | [docker.com](https://www.docker.com) |
@@ -21,60 +21,56 @@
 ## Project Structure
 
 ```
-grydfynd/
-├── backend/                    ← Spring Boot 3 — Java 21
+GrydFynd/
+├── backend/                    <- Spring Boot 3 (Java 21)
+│   ├── Dockerfile
 │   ├── pom.xml
-│   ├── src/main/java/com/grydfynd/
-│   │   ├── GrydFyndApplication.java
-│   │   ├── config/             ← CORS, Jackson, future Security
-│   │   ├── common/exception/   ← Global error handling
-│   │   └── health/             ← GET /api/v1/health
-│   └── src/main/resources/
-│       ├── application.yml     ← Base configuration
-│       ├── application-dev.yml ← Dev profile (uses .env vars)
-│       └── db/migration/       ← Flyway SQL migrations
-├── frontend/                   ← Next.js 14, TypeScript, Tailwind
+│   └── src/main/
+│       ├── java/com/grydfynd/  <- Auth, venues, slots, bookings, payments (Cashfree), finance, webhooks
+│       └── resources/
+│           ├── application.yml
+│           ├── application-dev.yml
+│           ├── application-prod.yml
+│           └── db/migration/   <- Flyway SQL migrations (V1..V14)
+├── frontend/                   <- Next.js 14, React 18, TypeScript, Tailwind CSS
+│   ├── Dockerfile
 │   └── src/
-│       ├── app/                ← App Router pages
-│       ├── components/ui/      ← Reusable UI components
-│       ├── hooks/              ← Custom React hooks
-│       ├── lib/api/            ← Typed backend API client
-│       └── types/              ← Shared TypeScript types
+│       ├── app/                <- App Router pages (including /checkout/[bookingId] & /result)
+│       ├── components/
+│       ├── hooks/
+│       ├── lib/
+│       └── types/
 ├── infrastructure/
-│   └── docker-compose.yml      ← PostgreSQL 16 + pgAdmin
-├── docs/
-│   ├── architecture.md         ← System design & constraints
-│   ├── milestones.md           ← Phase tracking
-│   └── development-log.md      ← Change log
-├── .env.example                ← Environment variable template
+│   └── docker-compose.yml      <- PostGIS 16 (postgis/postgis:16-3.4-alpine) + optional pgAdmin
+├── DEPLOYMENT.md               <- Production & Docker deployment guide
+├── PAYMENT_SETUP.md            <- Cashfree Sandbox setup & webhook verification guide
+├── SECURITY.md                 <- JWT, cookie SameSite/Secure, CORS & secret hygiene
+├── .env.example                <- Complete environment variable template
 └── README.md
 ```
 
 ---
 
-## Quick Start (Phase 1)
+## Quick Start (Local Development)
 
 ### Step 1 — Environment configuration
 
 ```bash
 cp .env.example .env
-# Edit .env with your values (or use defaults for local dev)
 ```
 
-### Step 2 — Start PostgreSQL
+Fill in at minimum:
+- `DB_PASSWORD` (required by Docker Compose & backend)
+- `JWT_SECRET` (required, minimum 32 bytes; generate with `openssl rand -hex 32`)
+- `CASHFREE_APP_ID` and `CASHFREE_SECRET_KEY` (if testing live Cashfree Sandbox checkout with `PAYMENT_GATEWAY_ENABLED=true`)
+
+### Step 2 — Start PostgreSQL + PostGIS
 
 ```bash
-cd infrastructure
+docker compose --env-file .env -f infrastructure/docker-compose.yml up -d
 
-# Start PostgreSQL (runs on port 5432)
-docker compose up -d
-
-# Verify it's healthy (wait ~20 seconds for first start)
-docker compose ps
-# Expected: grydfynd_postgres  running (healthy)
-
-# View logs if needed
-docker compose logs -f db
+# Verify healthy status
+docker compose --env-file .env -f infrastructure/docker-compose.yml ps
 ```
 
 ### Step 3 — Start the backend
@@ -83,18 +79,15 @@ docker compose logs -f db
 ```powershell
 cd backend
 
-# Set environment variables (or use a .env loader)
 $env:SPRING_PROFILES_ACTIVE = "dev"
 $env:DB_HOST = "localhost"
 $env:DB_PORT = "5432"
 $env:DB_NAME = "grydfynd"
 $env:DB_USERNAME = "grydfynd_user"
-$env:DB_PASSWORD = "grydfynd_pass"
+$env:DB_PASSWORD = "<your-db-password>"
+$env:JWT_SECRET = "<your-64-char-hex-secret>"
 
-# Build
 .\mvnw.cmd clean package -DskipTests
-
-# Run
 java -jar target/grydfynd-backend-0.0.1-SNAPSHOT.jar
 ```
 
@@ -103,155 +96,77 @@ java -jar target/grydfynd-backend-0.0.1-SNAPSHOT.jar
 cd backend
 export SPRING_PROFILES_ACTIVE=dev
 export DB_HOST=localhost DB_PORT=5432 DB_NAME=grydfynd
-export DB_USERNAME=grydfynd_user DB_PASSWORD=grydfynd_pass
+export DB_USERNAME=grydfynd_user DB_PASSWORD="<your-db-password>"
+export JWT_SECRET="<your-64-char-hex-secret>"
 
 ./mvnw clean package -DskipTests
 java -jar target/grydfynd-backend-0.0.1-SNAPSHOT.jar
-```
-
-**Expected startup output:**
-```
-GrydFynd backend started successfully
-Health: http://localhost:8080/api/v1/health
-Actuator: http://localhost:8080/actuator/health
 ```
 
 ### Step 4 — Start the frontend
 
 ```bash
 cd frontend
-
-# Install dependencies (first time)
 npm install
-
-# Start development server
 npm run dev
 ```
 
-Open: **http://localhost:3000**
+Open **http://localhost:3000**.
 
 ---
 
-## API Endpoints (Phase 1)
+## Payment Gateway (Cashfree Sandbox)
 
-| Method | Path | Description | Auth |
-|--------|------|-------------|------|
-| `GET` | `/api/v1/health` | Backend health status | Public |
-| `GET` | `/actuator/health` | Spring Actuator health (infrastructure detail) | Public (dev) |
-| `GET` | `/actuator/info` | Application info | Public (dev) |
+GrydFynd uses **Cashfree Payments (Sandbox Mode, API `2025-01-01`)** with Cashfree Web Checkout JS SDK v3:
+- Orders & sessions are created server-side via `POST /orders` (`payment_session_id` returned to Next.js).
+- Payment status is verified server-side via `GET /orders/{order_id}/payments`.
+- Webhooks are received at `POST /api/v1/webhooks/cashfree` and verified with HMAC-SHA256 (`x-webhook-signature` + `x-webhook-timestamp`).
 
-**Health response:**
-```json
-{
-  "status": "UP",
-  "service": "grydfynd-backend"
-}
-```
+See [PAYMENT_SETUP.md](PAYMENT_SETUP.md) for sandbox test credentials, simulated vs sandbox mode toggles, and webhook setup.
 
 ---
 
-## Environment Variables
+## Core Environment Variables
 
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `SPRING_PROFILES_ACTIVE` | `dev` | Active Spring profile |
-| `DB_HOST` | `localhost` | PostgreSQL host |
-| `DB_PORT` | `5432` | PostgreSQL port |
-| `DB_NAME` | `grydfynd` | Database name |
-| `DB_USERNAME` | `grydfynd_user` | Database user |
-| `DB_PASSWORD` | *(required)* | Database password |
-| `SERVER_PORT` | `8080` | Backend HTTP port |
-| `CORS_ALLOWED_ORIGINS` | `http://localhost:3000` | Allowed CORS origins |
-| `NEXT_PUBLIC_API_BASE_URL` | `http://localhost:8080` | Backend URL for frontend |
+See [`.env.example`](.env.example) for the complete list of supported variables.
+
+| Variable | Default / Example | Description |
+|----------|-------------------|-------------|
+| `SPRING_PROFILES_ACTIVE` | `dev` (use `prod` in production) | Active Spring Boot profile |
+| `DB_HOST` / `DB_PORT` / `DB_NAME` | `localhost` / `5432` / `grydfynd` | PostgreSQL 16 + PostGIS connection |
+| `DB_USERNAME` / `DB_PASSWORD` | `grydfynd_user` / *(required)* | Database credentials |
+| `JWT_SECRET` | *(required, >= 32 bytes)* | HMAC signing secret for JWTs |
+| `COOKIE_SECURE` | `false` (`true` in HTTPS prod) | Secure flag on refresh-token cookies |
+| `COOKIE_SAME_SITE` | `Lax` (`None` for cross-origin HTTPS) | SameSite policy for refresh cookies |
+| `CORS_ALLOWED_ORIGINS` | `http://localhost:3000` | Comma-separated allowed frontend origins |
+| `FRONTEND_BASE_URL` | `http://localhost:3000` | Base URL used for Cashfree `return_url` |
+| `NEXT_PUBLIC_API_BASE_URL` | `http://localhost:8080` | Backend API base URL for Next.js |
+| `PAYMENT_GATEWAY_ENABLED` | `false` | Enables Cashfree HTTP calls |
+| `CASHFREE_MODE` | `sandbox` | Cashfree SDK & gateway mode |
+| `CASHFREE_BASE_URL` | `https://sandbox.cashfree.com/pg` | Cashfree API base URL |
+| `CASHFREE_API_VERSION` | `2025-01-01` | Cashfree PG API version header |
+| `CASHFREE_APP_ID` / `CASHFREE_SECRET_KEY` | *(blank)* | Cashfree Sandbox API credentials |
 
 ---
 
-## Docker Commands
+## Running Checks & Tests
 
 ```bash
-# Start services
-docker compose -f infrastructure/docker-compose.yml up -d
+# Backend full build & integration tests (requires running PostgreSQL 16 + PostGIS)
+mvn -f backend/pom.xml clean package
 
-# Start services + pgAdmin UI (port 5050)
-docker compose -f infrastructure/docker-compose.yml --profile tools up -d
-
-# Stop (preserves data)
-docker compose -f infrastructure/docker-compose.yml down
-
-# Stop and delete ALL data (careful!)
-docker compose -f infrastructure/docker-compose.yml down -v
-
-# Check status
-docker compose -f infrastructure/docker-compose.yml ps
-
-# Connect to PostgreSQL directly
-docker exec -it grydfynd_postgres psql -U grydfynd_user -d grydfynd
-
-# View Flyway migration history
-docker exec -it grydfynd_postgres psql -U grydfynd_user -d grydfynd \
-  -c "SELECT version, description, installed_on, success FROM flyway_schema_history;"
+# Frontend checks
+npm --prefix frontend run type-check
+npm --prefix frontend run lint
+npm --prefix frontend run build
 ```
 
 ---
 
-## Running Tests
+## Additional Guides
 
-```bash
-# Backend tests (requires Docker or running PostgreSQL)
-cd backend
-mvn test
-
-# Frontend type check
-cd frontend
-npm run type-check
-
-# Frontend lint
-cd frontend
-npm run lint
-
-# Frontend production build check
-cd frontend
-npm run build
-```
-
----
-
-## Troubleshooting
-
-### "Connection refused" on PostgreSQL
-1. `docker compose -f infrastructure/docker-compose.yml ps` — is `grydfynd_postgres` healthy?
-2. Wait 20–30 seconds for first container startup.
-3. Check `DB_HOST`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD` match docker-compose.yml.
-
-### "Flyway migration failed"
-1. The PostgreSQL user must have `CREATE EXTENSION` privilege (the default superuser does).
-2. Check logs: `docker compose logs db`
-3. If the database is corrupted: `docker compose down -v && docker compose up -d` (deletes data).
-
-### "Port 8080 already in use"
-```powershell
-# Windows: find and kill the process
-netstat -ano | findstr :8080
-taskkill /PID <pid> /F
-```
-
-### Maven wrapper not executable (Linux/macOS)
-```bash
-chmod +x backend/mvnw
-```
-
-### Frontend "Module not found"
-```bash
-cd frontend && npm install
-```
-
----
-
-## Architecture Reference
-
-See [`docs/architecture.md`](docs/architecture.md) for the full system design,
-technology decisions, and constraints.
-
-## Development Roadmap
-
-See [`docs/milestones.md`](docs/milestones.md) for the 10-phase development plan.
+- [DEPLOYMENT.md](DEPLOYMENT.md) — Docker build & production deployment checklist
+- [PAYMENT_SETUP.md](PAYMENT_SETUP.md) — Cashfree Sandbox configuration & return/webhook URLs
+- [SECURITY.md](SECURITY.md) — JWT secrets, cross-origin cookies, and production hardening
+- [`docs/architecture.md`](docs/architecture.md) — System design & constraints
+- [`docs/milestones.md`](docs/milestones.md) — Development roadmap

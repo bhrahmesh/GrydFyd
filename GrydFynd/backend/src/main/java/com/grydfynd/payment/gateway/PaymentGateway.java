@@ -23,11 +23,15 @@ public interface PaymentGateway {
 
     GatewayRefundResult createRefund(GatewayRefundCommand command);
 
-    GatewayRefundResult fetchRefund(String gatewayRefundId);
+    GatewayRefundResult fetchRefund(String gatewayOrderId, String gatewayRefundId, String refundReference);
 
-    List<GatewayRefundResult> fetchPaymentRefunds(String gatewayPaymentId);
+    List<GatewayRefundResult> fetchOrderRefunds(String gatewayOrderId, String gatewayPaymentId);
 
     boolean verifyCheckoutSignature(String gatewayOrderId, String gatewayPaymentId, String signature);
 
     boolean verifyWebhookSignature(String rawPayload, String signatureHeader);
+
+    default boolean verifyWebhookSignature(String rawPayload, String signatureHeader, String timestampHeader) {
+        return verifyWebhookSignature(rawPayload, signatureHeader);
+    }
 }

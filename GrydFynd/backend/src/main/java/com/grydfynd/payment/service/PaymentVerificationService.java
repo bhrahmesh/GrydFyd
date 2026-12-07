@@ -17,10 +17,11 @@ import com.grydfynd.payment.repository.PaymentAttemptRepository;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 
+import java.util.List;
 import java.util.UUID;
 
 /**
- * Verifies checkout callback signatures and cross-checks authoritative payment state
+ * Verifies checkout payments and cross-checks authoritative payment state
  * via the gateway API outside PostgreSQL locks before calling PaymentOrchestrationService.
  */
 @Service
@@ -61,56 +62,87 @@ public class PaymentVerificationService {
 
         PaymentGateway gateway = gatewayRegistry.requireByName(attempt.getGatewayName());
 
-        boolean signatureValid = gateway.verifyCheckoutSignature(
-                attempt.getGatewayOrderId(),
-                request.gatewayPaymentId().trim(),
-                request.gatewaySignature().trim()
-        );
-        if (!signatureValid) {
-            throw new PaymentVerificationException("Invalid checkout payment signature.");
-        }
-
-        // Idempotent short-circuit if same captured payment already processed
-        if (attempt.getStatus() == PaymentAttemptStatus.CAPTURED
-                && request.gatewayPaymentId().trim().equals(attempt.getGatewayPaymentId())) {
+        if (gateway.isSimulated()) {
+            String paymentId = request.gatewayPaymentId() != null ? request.gatewayPaymentId().trim() : "";
+            String sig = request.gatewaySignature() != null ? request.gatewaySignature().trim() : "";
+            if (paymentId.isEmpty() || sig.isEmpty()) {
+                throw new PaymentVerificationException("Simulated payment verification requires paymentId and signature.");
+            }
+            if (!gateway.verifyCheckoutSignature(attempt.getGatewayOrderId(), paymentId, sig)) {
+                throw new PaymentVerificationException("Invalid checkout payment signature.");
+            }
+            if (attempt.getStatus() == PaymentAttemptStatus.CAPTURED
+                    && paymentId.equals(attempt.getGatewayPaymentId())) {
+                return orchestrationService.getBookingPaymentStatus(booking.getId(), actorUserId);
+            }
+            GatewayPaymentDetails details = gateway.fetchPayment(paymentId);
+            validateAndRecordPayment(booking, attempt, details, sig, actorUserId);
             return orchestrationService.getBookingPaymentStatus(booking.getId(), actorUserId);
         }
 
-        // Signature alone is never sufficient; fetch authoritative payment details outside DB tx
-        GatewayPaymentDetails details = gateway.fetchPayment(request.gatewayPaymentId().trim());
+        // Cashfree: Never trust frontend redirect params as proof of payment.
+        // Idempotent short-circuit if already captured.
+        if (attempt.getStatus() == PaymentAttemptStatus.CAPTURED) {
+            return orchestrationService.getBookingPaymentStatus(booking.getId(), actorUserId);
+        }
 
+        // Fetch authoritative payments directly from Cashfree GET /orders/{order_id}/payments outside DB locks
+        List<GatewayPaymentDetails> orderPayments = gateway.fetchOrderPayments(attempt.getGatewayOrderId());
+        if (orderPayments.isEmpty()) {
+            return orchestrationService.getBookingPaymentStatus(booking.getId(), actorUserId);
+        }
+
+        GatewayPaymentDetails selected = selectAuthoritativePayment(orderPayments);
+        validateAndRecordPayment(booking, attempt, selected, null, actorUserId);
+
+        return orchestrationService.getBookingPaymentStatus(booking.getId(), actorUserId);
+    }
+
+    private void validateAndRecordPayment(
+            BookingDetails booking,
+            PaymentAttempt attempt,
+            GatewayPaymentDetails details,
+            String signature,
+            UUID actorUserId) {
         if (details.gatewayOrderId() == null || !details.gatewayOrderId().equals(attempt.getGatewayOrderId())) {
             throw new PaymentVerificationException("Gateway payment order association mismatch.");
         }
-        if (details.amountPaise() != attempt.getAmountPaise()) {
-            throw new PaymentVerificationException(
-                    "Authoritative gateway amount (" + details.amountPaise()
-                            + ") does not match expected attempt amount (" + attempt.getAmountPaise() + ").");
-        }
-        if (!attempt.getCurrency().equalsIgnoreCase(details.currency())) {
-            throw new PaymentVerificationException(
-                    "Authoritative gateway currency (" + details.currency()
-                            + ") does not match expected currency (" + attempt.getCurrency() + ").");
-        }
-
         if (details.status() == GatewayPaymentStatus.CAPTURED) {
+            if (details.amountPaise() != attempt.getAmountPaise()) {
+                throw new PaymentVerificationException(
+                        "Authoritative gateway amount (" + details.amountPaise()
+                                + ") does not match expected attempt amount (" + attempt.getAmountPaise() + ").");
+            }
+            if (!attempt.getCurrency().equalsIgnoreCase(details.currency())) {
+                throw new PaymentVerificationException(
+                        "Authoritative gateway currency (" + details.currency()
+                                + ") does not match expected currency (" + attempt.getCurrency() + ").");
+            }
             orchestrationService.recordCapturedPayment(
                     attempt.getId(),
                     details,
-                    request.gatewaySignature().trim(),
+                    signature,
                     ActorType.USER,
                     actorUserId,
-                    "CHECKOUT_CALLBACK"
+                    "CHECKOUT_VERIFY"
             );
         } else {
             orchestrationService.recordNonCapturedOutcome(
                     attempt.getId(),
                     details,
-                    "Payment status reported as " + details.status() + " (awaiting capture or failed)"
+                    "Payment status reported as " + details.status() + " (awaiting completion or failed)"
             );
         }
+    }
 
-        return orchestrationService.getBookingPaymentStatus(booking.getId(), actorUserId);
+    private GatewayPaymentDetails selectAuthoritativePayment(List<GatewayPaymentDetails> payments) {
+        return payments.stream()
+                .filter(p -> p.status() == GatewayPaymentStatus.CAPTURED)
+                .findFirst()
+                .or(() -> payments.stream()
+                        .filter(p -> p.status() == GatewayPaymentStatus.CREATED || p.status() == GatewayPaymentStatus.AUTHORIZED)
+                        .findFirst())
+                .orElse(payments.get(payments.size() - 1));
     }
 
     private PaymentAttempt resolveAttempt(VerifyPaymentRequest request) {
@@ -118,8 +150,9 @@ public class PaymentVerificationService {
             return attemptRepository.findById(request.attemptId())
                     .orElseThrow(() -> new ResourceNotFoundException("Payment attempt not found: " + request.attemptId()));
         }
-        return attemptRepository.findByGatewayNameAndGatewayOrderId("RAZORPAY", request.gatewayOrderId().trim())
-                .or(() -> attemptRepository.findByGatewayNameAndGatewayOrderId("SIMULATED_DEV", request.gatewayOrderId().trim()))
+        String orderId = request.gatewayOrderId().trim();
+        return attemptRepository.findByGatewayNameAndGatewayOrderId("CASHFREE", orderId)
+                .or(() -> attemptRepository.findByGatewayNameAndGatewayOrderId("SIMULATED_DEV", orderId))
                 .orElseThrow(() -> new PaymentVerificationException(
                         "No payment attempt associated with order: " + request.gatewayOrderId()));
     }

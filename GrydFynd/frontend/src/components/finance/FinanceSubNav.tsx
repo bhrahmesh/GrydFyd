@@ -30,7 +30,7 @@ export function FinanceSubNav() {
       <div className="rounded-xl border border-blue-200/80 bg-blue-50/70 px-4 py-2.5 text-xs text-blue-900 flex items-center justify-between flex-wrap gap-2">
         <span>
           <strong>Financial Safeguards Active:</strong> Double-entry accounting is enabled. Statutory GST invoicing and
-          bank transfer / Razorpay Route payout execution remain <strong>DISABLED</strong> pending commercial activation.
+          bank transfer / Cashfree payout execution remain <strong>DISABLED</strong> pending commercial activation.
         </span>
         {!isFinanceOrAdmin && (
           <span className="font-semibold text-blue-800">Owner Read-Only View for Settlement Preparation</span>

@@ -1,6 +1,6 @@
 package com.grydfynd.payment.enums;
 
 public enum GatewayType {
-    RAZORPAY,
+    CASHFREE,
     SIMULATED_DEV
 }

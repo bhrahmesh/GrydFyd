@@ -52,9 +52,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 @ActiveProfiles("test")
 class RefundPostgresConcurrencyAndReconciliationIntegrationTest {
 
-    private static final String KEY_ID = "rzp_test_conc_key";
-    private static final String KEY_SECRET = "rzp_test_conc_secret_123";
-    private static final String WEBHOOK_SECRET = "rzp_test_conc_wh_123";
+    private static final String APP_ID = "cf_test_conc_app";
+    private static final String SECRET_KEY = "cf_test_conc_secret_123";
     private static final ZoneId IST = ZoneId.of("Asia/Kolkata");
 
     @RegisterExtension
@@ -66,10 +65,12 @@ class RefundPostgresConcurrencyAndReconciliationIntegrationTest {
     static void overrideProps(DynamicPropertyRegistry registry) {
         registry.add("grydfynd.payment.gateway-enabled", () -> "true");
         registry.add("grydfynd.payment.simulated-gateway-enabled", () -> "false");
-        registry.add("grydfynd.payment.razorpay.base-url", () -> wireMock.baseUrl());
-        registry.add("grydfynd.payment.razorpay.key-id", () -> KEY_ID);
-        registry.add("grydfynd.payment.razorpay.key-secret", () -> KEY_SECRET);
-        registry.add("grydfynd.payment.razorpay.webhook-secret", () -> WEBHOOK_SECRET);
+        registry.add("grydfynd.payment.cashfree.mode", () -> "sandbox");
+        registry.add("grydfynd.payment.cashfree.base-url", () -> wireMock.baseUrl());
+        registry.add("grydfynd.payment.cashfree.api-version", () -> "2025-01-01");
+        registry.add("grydfynd.payment.cashfree.app-id", () -> APP_ID);
+        registry.add("grydfynd.payment.cashfree.secret-key", () -> SECRET_KEY);
+        registry.add("grydfynd.payment.cashfree.webhook-secret", () -> SECRET_KEY);
         registry.add("grydfynd.payment.reconciliation-initial-delay-seconds", () -> "1");
         registry.add("grydfynd.payment.reconciliation-lease-seconds", () -> "5");
         registry.add("grydfynd.payment.reconciliation-max-attempts", () -> "2");
@@ -142,12 +143,12 @@ class RefundPostgresConcurrencyAndReconciliationIntegrationTest {
         String gwOrder = "order_conc_" + UUID.randomUUID().toString().substring(0, 6);
         String gwPay = "pay_conc_" + UUID.randomUUID().toString().substring(0, 6);
         wireMock.stubFor(WireMock.post(urlEqualTo("/orders"))
-                .willReturn(okJson("{\"id\":\"" + gwOrder + "\",\"amount\":100000,\"currency\":\"INR\",\"status\":\"created\"}")));
+                .willReturn(okJson("{\"order_id\":\"" + gwOrder + "\",\"payment_session_id\":\"sess_conc_1\",\"order_amount\":1000.00,\"order_currency\":\"INR\",\"order_status\":\"ACTIVE\"}")));
         var orderRes = paymentOrderService.createOrder(booking.getId(), customer.getId(), "ord-conc-1");
 
         paymentOrchestrationService.recordCapturedPayment(
                 orderRes.attemptId(),
-                new GatewayPaymentDetails("RAZORPAY", gwPay, gwOrder, 100000, "INR",
+                new GatewayPaymentDetails("CASHFREE", gwPay, gwOrder, 100000, "INR",
                         GatewayPaymentStatus.CAPTURED, "upi", null, null, Instant.now(), "{}"),
                 null,
                 ActorType.USER,
@@ -208,7 +209,7 @@ class RefundPostgresConcurrencyAndReconciliationIntegrationTest {
         String gwOrder = "order_late_" + UUID.randomUUID().toString().substring(0, 6);
         String gwPay = "pay_late_" + UUID.randomUUID().toString().substring(0, 6);
         wireMock.stubFor(WireMock.post(urlEqualTo("/orders"))
-                .willReturn(okJson("{\"id\":\"" + gwOrder + "\",\"amount\":100000,\"currency\":\"INR\",\"status\":\"created\"}")));
+                .willReturn(okJson("{\"order_id\":\"" + gwOrder + "\",\"payment_session_id\":\"sess_late_1\",\"order_amount\":1000.00,\"order_currency\":\"INR\",\"order_status\":\"ACTIVE\"}")));
         var orderRes = paymentOrderService.createOrder(booking.getId(), customer.getId(), "ord-late-1");
 
         InventoryReservation res = reservationRepository.findById(booking.getReservation().getId()).orElseThrow();
@@ -219,12 +220,12 @@ class RefundPostgresConcurrencyAndReconciliationIntegrationTest {
 
         paymentOrchestrationService.recordCapturedPayment(
                 orderRes.attemptId(),
-                new GatewayPaymentDetails("RAZORPAY", gwPay, gwOrder, 100000, "INR",
+                new GatewayPaymentDetails("CASHFREE", gwPay, gwOrder, 100000, "INR",
                         GatewayPaymentStatus.CAPTURED, "upi", null, null, Instant.now(), "{}"),
                 null,
                 ActorType.WEBHOOK,
                 null,
-                "WEBHOOK:payment.captured"
+                "WEBHOOK:PAYMENT_SUCCESS_WEBHOOK"
         );
 
         InventoryReservation afterLate = reservationRepository.findById(res.getId()).orElseThrow();
@@ -241,10 +242,10 @@ class RefundPostgresConcurrencyAndReconciliationIntegrationTest {
         work.setNextAttemptAt(Instant.now().minusSeconds(86400));
         workRepository.save(work);
 
-        String gwCompRefundId = "rfnd_late_comp_" + UUID.randomUUID().toString().substring(0, 6);
-        wireMock.stubFor(WireMock.post(urlEqualTo("/payments/" + gwPay + "/refund"))
-                .willReturn(okJson("{\"id\":\"" + gwCompRefundId + "\",\"payment_id\":\"" + gwPay
-                        + "\",\"amount\":100000,\"currency\":\"INR\",\"status\":\"processed\"}")));
+        String gwCompRefundId = "1559" + UUID.randomUUID().toString().substring(0, 4);
+        wireMock.stubFor(WireMock.post(urlEqualTo("/orders/" + gwOrder + "/refunds"))
+                .willReturn(okJson("{\"cf_refund_id\":\"" + gwCompRefundId + "\",\"cf_payment_id\":\"" + gwPay
+                        + "\",\"order_id\":\"" + gwOrder + "\",\"refund_id\":\"RFND-COMP\",\"refund_amount\":1000.00,\"refund_currency\":\"INR\",\"refund_status\":\"SUCCESS\"}")));
 
         int processed = reconciliationWorker.processBatch();
         assertThat(processed).isGreaterThanOrEqualTo(1);
@@ -266,11 +267,11 @@ class RefundPostgresConcurrencyAndReconciliationIntegrationTest {
         String gwOrder = "order_ls_" + UUID.randomUUID().toString().substring(0, 6);
         String gwPay = "pay_ls_" + UUID.randomUUID().toString().substring(0, 6);
         wireMock.stubFor(WireMock.post(urlEqualTo("/orders"))
-                .willReturn(okJson("{\"id\":\"" + gwOrder + "\",\"amount\":100000,\"currency\":\"INR\",\"status\":\"created\"}")));
+                .willReturn(okJson("{\"order_id\":\"" + gwOrder + "\",\"payment_session_id\":\"sess_ls_1\",\"order_amount\":1000.00,\"order_currency\":\"INR\",\"order_status\":\"ACTIVE\"}")));
         var orderRes = paymentOrderService.createOrder(booking.getId(), customer.getId(), "ord-ls-1");
         paymentOrchestrationService.recordCapturedPayment(
                 orderRes.attemptId(),
-                new GatewayPaymentDetails("RAZORPAY", gwPay, gwOrder, 100000, "INR",
+                new GatewayPaymentDetails("CASHFREE", gwPay, gwOrder, 100000, "INR",
                         GatewayPaymentStatus.CAPTURED, "upi", null, null, Instant.now(), "{}"),
                 null, ActorType.USER, customer.getId(), "LEASE_TEST"
         );

@@ -85,9 +85,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ActiveProfiles("test")
 class FinancialAccountingAndCommissionIntegrationTest {
 
-    private static final String KEY_ID = "rzp_test_fin_key";
-    private static final String KEY_SECRET = "rzp_test_fin_secret_123456";
-    private static final String WEBHOOK_SECRET = "rzp_test_fin_wh_secret_123456";
+    private static final String APP_ID = "cf_test_fin_app";
+    private static final String SECRET_KEY = "cf_test_fin_secret_123456";
     private static final ZoneId IST = ZoneId.of("Asia/Kolkata");
 
     @RegisterExtension
@@ -100,10 +99,12 @@ class FinancialAccountingAndCommissionIntegrationTest {
         registry.add("grydfynd.payment.gateway-enabled", () -> "true");
         registry.add("grydfynd.payment.simulated-gateway-enabled", () -> "false");
         registry.add("grydfynd.payment.production-refund-enabled", () -> "true");
-        registry.add("grydfynd.payment.razorpay.base-url", () -> wireMock.baseUrl());
-        registry.add("grydfynd.payment.razorpay.key-id", () -> KEY_ID);
-        registry.add("grydfynd.payment.razorpay.key-secret", () -> KEY_SECRET);
-        registry.add("grydfynd.payment.razorpay.webhook-secret", () -> WEBHOOK_SECRET);
+        registry.add("grydfynd.payment.cashfree.mode", () -> "sandbox");
+        registry.add("grydfynd.payment.cashfree.base-url", () -> wireMock.baseUrl());
+        registry.add("grydfynd.payment.cashfree.api-version", () -> "2025-01-01");
+        registry.add("grydfynd.payment.cashfree.app-id", () -> APP_ID);
+        registry.add("grydfynd.payment.cashfree.secret-key", () -> SECRET_KEY);
+        registry.add("grydfynd.payment.cashfree.webhook-secret", () -> SECRET_KEY);
     }
 
     @Autowired private MockMvc mockMvc;
@@ -183,7 +184,7 @@ class FinancialAccountingAndCommissionIntegrationTest {
         String paymentId = "pay_fin_" + uid;
 
         wireMock.stubFor(WireMock.post(urlEqualTo("/orders"))
-                .willReturn(okJson("{\"id\":\"" + orderId + "\",\"amount\":150000,\"currency\":\"INR\",\"status\":\"created\"}")));
+                .willReturn(okJson("{\"order_id\":\"" + orderId + "\",\"payment_session_id\":\"sess_fin_1\",\"order_amount\":1500.00,\"order_currency\":\"INR\",\"order_status\":\"ACTIVE\"}")));
         mockMvc.perform(post("/api/v1/payments/orders")
                         .header("Authorization", "Bearer " + tokCustomer)
                         .header("Idempotency-Key", "ord-fin-" + uid)
@@ -194,15 +195,13 @@ class FinancialAccountingAndCommissionIntegrationTest {
         assertThat(txRepository.findAll()).noneMatch(t -> booking.getId().equals(t.getBooking() != null ? t.getBooking().getId() : null));
 
         // Capture online payment via checkout verification
-        wireMock.stubFor(WireMock.get(urlEqualTo("/payments/" + paymentId))
-                .willReturn(okJson("{\"id\":\"" + paymentId + "\",\"order_id\":\"" + orderId
-                        + "\",\"amount\":150000,\"currency\":\"INR\",\"status\":\"captured\",\"captured\":true,\"method\":\"upi\"}")));
-        String sig = HmacSignatureVerifier.computeHmacSha256Hex(orderId + "|" + paymentId, KEY_SECRET);
+        wireMock.stubFor(WireMock.get(urlEqualTo("/orders/" + orderId + "/payments"))
+                .willReturn(okJson("[{\"cf_payment_id\":\"" + paymentId + "\",\"order_id\":\"" + orderId
+                        + "\",\"payment_amount\":1500.00,\"payment_currency\":\"INR\",\"payment_status\":\"SUCCESS\",\"is_captured\":true,\"payment_group\":\"upi\"}]")));
         mockMvc.perform(post("/api/v1/payments/verify")
                         .header("Authorization", "Bearer " + tokCustomer)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"bookingId\":\"" + booking.getId() + "\",\"gatewayOrderId\":\"" + orderId
-                                + "\",\"gatewayPaymentId\":\"" + paymentId + "\",\"gatewaySignature\":\"" + sig + "\"}"))
+                        .content("{\"bookingId\":\"" + booking.getId() + "\",\"gatewayOrderId\":\"" + orderId + "\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.bookingStatus").value("CONFIRMED"));
 
@@ -234,10 +233,10 @@ class FinancialAccountingAndCommissionIntegrationTest {
         assertThat(snapshotRepository.findByPaymentRecordId(pr.getId()).orElseThrow().getCommissionAmountPaise()).isEqualTo(4500L);
 
         // Partial refund #1 (50000 paise = 1/3 -> proportional commission reversal = 1500 paise)
-        String rfId1 = "rfnd_fin_1_" + uid;
-        wireMock.stubFor(WireMock.post(urlEqualTo("/payments/" + paymentId + "/refund"))
-                .willReturn(okJson("{\"id\":\"" + rfId1 + "\",\"payment_id\":\"" + paymentId
-                        + "\",\"amount\":50000,\"currency\":\"INR\",\"status\":\"processed\"}")));
+        String rfId1 = "1551" + uid;
+        wireMock.stubFor(WireMock.post(urlEqualTo("/orders/" + orderId + "/refunds"))
+                .willReturn(okJson("{\"cf_refund_id\":\"" + rfId1 + "\",\"cf_payment_id\":\"" + paymentId
+                        + "\",\"order_id\":\"" + orderId + "\",\"refund_id\":\"RFND-FIN-1\",\"refund_amount\":500.00,\"refund_currency\":\"INR\",\"refund_status\":\"SUCCESS\"}")));
         mockMvc.perform(post("/api/v1/tenants/" + tenant.getId() + "/refunds/gateway")
                         .header("Authorization", "Bearer " + tokOwner)
                         .header("Idempotency-Key", "rf-fin-1-" + uid)
@@ -248,10 +247,10 @@ class FinancialAccountingAndCommissionIntegrationTest {
                 .andExpect(jsonPath("$.refundStatus").value("PROCESSED"));
 
         // Partial refund #2 remaining 100000 paise -> remaining 3000 paise commission reversed (total reversed == 4500)
-        String rfId2 = "rfnd_fin_2_" + uid;
-        wireMock.stubFor(WireMock.post(urlEqualTo("/payments/" + paymentId + "/refund"))
-                .willReturn(okJson("{\"id\":\"" + rfId2 + "\",\"payment_id\":\"" + paymentId
-                        + "\",\"amount\":100000,\"currency\":\"INR\",\"status\":\"processed\"}")));
+        String rfId2 = "1552" + uid;
+        wireMock.stubFor(WireMock.post(urlEqualTo("/orders/" + orderId + "/refunds"))
+                .willReturn(okJson("{\"cf_refund_id\":\"" + rfId2 + "\",\"cf_payment_id\":\"" + paymentId
+                        + "\",\"order_id\":\"" + orderId + "\",\"refund_id\":\"RFND-FIN-2\",\"refund_amount\":1000.00,\"refund_currency\":\"INR\",\"refund_status\":\"SUCCESS\"}")));
         mockMvc.perform(post("/api/v1/tenants/" + tenant.getId() + "/refunds/gateway")
                         .header("Authorization", "Bearer " + tokOwner)
                         .header("Idempotency-Key", "rf-fin-2-" + uid)
@@ -382,7 +381,7 @@ class FinancialAccountingAndCommissionIntegrationTest {
         String paymentId = "pay_late_" + uid;
 
         wireMock.stubFor(WireMock.post(urlEqualTo("/orders"))
-                .willReturn(okJson("{\"id\":\"" + orderId + "\",\"amount\":150000,\"currency\":\"INR\",\"status\":\"created\"}")));
+                .willReturn(okJson("{\"order_id\":\"" + orderId + "\",\"payment_session_id\":\"sess_late_fin\",\"order_amount\":1500.00,\"order_currency\":\"INR\",\"order_status\":\"ACTIVE\"}")));
         mockMvc.perform(post("/api/v1/payments/orders")
                         .header("Authorization", "Bearer " + tokCustomer)
                         .header("Idempotency-Key", "ord-late-" + uid)
@@ -396,17 +395,19 @@ class FinancialAccountingAndCommissionIntegrationTest {
         res.setExpiresAt(Instant.now().minusSeconds(120));
         reservationRepository.saveAndFlush(res);
 
-        wireMock.stubFor(WireMock.get(urlEqualTo("/payments/" + paymentId))
-                .willReturn(okJson("{\"id\":\"" + paymentId + "\",\"order_id\":\"" + orderId
-                        + "\",\"amount\":150000,\"currency\":\"INR\",\"status\":\"captured\",\"captured\":true,\"method\":\"upi\"}")));
+        wireMock.stubFor(WireMock.get(urlEqualTo("/orders/" + orderId + "/payments"))
+                .willReturn(okJson("[{\"cf_payment_id\":\"" + paymentId + "\",\"order_id\":\"" + orderId
+                        + "\",\"payment_amount\":1500.00,\"payment_currency\":\"INR\",\"payment_status\":\"SUCCESS\",\"is_captured\":true,\"payment_group\":\"upi\"}]")));
+        String ts = "1733050000000";
         String whPayload = """
-                {"event":"payment.captured","payload":{"payment":{"entity":{"id":"%s","order_id":"%s","amount":150000,"currency":"INR","status":"captured","captured":true,"method":"upi"}}}}
-                """.formatted(paymentId, orderId);
-        String whSig = HmacSignatureVerifier.computeHmacSha256Hex(whPayload, WEBHOOK_SECRET);
+                {"type":"PAYMENT_SUCCESS_WEBHOOK","data":{"order":{"order_id":"%s","order_amount":1500.00,"order_currency":"INR"},"payment":{"cf_payment_id":"%s","payment_status":"SUCCESS","payment_amount":1500.00,"payment_currency":"INR","payment_group":"upi"}}}
+                """.formatted(orderId, paymentId).trim();
+        String whSig = HmacSignatureVerifier.computeHmacSha256Base64(ts + whPayload, SECRET_KEY);
 
-        mockMvc.perform(post("/api/v1/webhooks/razorpay")
-                        .header("X-Razorpay-Event-Id", "evt_late_" + uid)
-                        .header("X-Razorpay-Signature", whSig)
+        mockMvc.perform(post("/api/v1/webhooks/cashfree")
+                        .header("x-idempotency-key", "evt_late_" + uid)
+                        .header("x-webhook-signature", whSig)
+                        .header("x-webhook-timestamp", ts)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(whPayload))
                 .andExpect(status().isOk());
@@ -444,9 +445,9 @@ class FinancialAccountingAndCommissionIntegrationTest {
 
         // Refund the compensation payment via gateway -> clears CUSTOMER_UNALLOCATED_FUNDS cleanly!
         String rfId = "rfnd_late_" + uid;
-        wireMock.stubFor(WireMock.post(urlEqualTo("/payments/" + paymentId + "/refund"))
-                .willReturn(okJson("{\"id\":\"" + rfId + "\",\"payment_id\":\"" + paymentId
-                        + "\",\"amount\":150000,\"currency\":\"INR\",\"status\":\"processed\"}")));
+        wireMock.stubFor(WireMock.post(urlEqualTo("/orders/" + orderId + "/refunds"))
+                .willReturn(okJson("{\"cf_refund_id\":\"" + rfId + "\",\"cf_payment_id\":\"" + paymentId
+                        + "\",\"order_id\":\"" + orderId + "\",\"refund_id\":\"RFND-LATE\",\"refund_amount\":1500.00,\"refund_currency\":\"INR\",\"refund_status\":\"SUCCESS\"}")));
         mockMvc.perform(post("/api/v1/admin/finance/reconciliation/compensations/" + comp.getId() + "/execute")
                         .header("Authorization", "Bearer " + tokAdmin))
                 .andExpect(status().isOk())

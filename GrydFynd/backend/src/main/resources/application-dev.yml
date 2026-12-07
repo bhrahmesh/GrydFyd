@@ -12,7 +12,7 @@ spring:
       on-profile: dev
 
   datasource:
-    url: jdbc:postgresql://${DB_HOST:172.29.90.142}:${DB_PORT:5432}/${DB_NAME:grydfynd}
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:grydfynd}
     username: ${DB_USERNAME:grydfynd_user}
     password: ${DB_PASSWORD:grydfynd_pass}
     driver-class-name: org.postgresql.Driver
@@ -29,7 +29,17 @@ spring:
     show-sql: true
 
 server:
-  port: ${SERVER_PORT:8080}
+  port: ${SERVER_PORT:${PORT:8080}}
+
+management:
+  endpoint:
+    health:
+      show-details: always
+
+grydfynd:
+  security:
+    jwt:
+      secret: ${JWT_SECRET:grydfynd-local-dev-only-jwt-secret-change-me-32-bytes-minimum}
 
 logging:
   level:

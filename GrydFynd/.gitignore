@@ -4,8 +4,13 @@
 
 # ----- Environment files (NEVER commit secrets) -------------
 .env
-.env.local
-.env.*.local
+.env.*
+!.env.example
+
+# ----- Runtime / Generated Test Data ------------------------
+data/
+test-results/
+playwright-report/
 
 # ----- Java / Maven -----------------------------------------
 target/

@@ -62,7 +62,7 @@ public class SimulatedPaymentGateway implements PaymentGateway {
         if (!isAvailable()) {
             throw new GatewayUnavailableException("Simulated payment gateway is disabled.");
         }
-        return "sim_dev_key_not_razorpay";
+        return "sim_dev_key_not_cashfree";
     }
 
     @Override
@@ -71,9 +71,11 @@ public class SimulatedPaymentGateway implements PaymentGateway {
             throw new GatewayUnavailableException("Simulated payment gateway is disabled.");
         }
         String orderId = "sim_order_" + nextSuffix();
+        String sessionId = "sim_session_" + orderId;
         GatewayOrderResult result = new GatewayOrderResult(
                 gatewayName(),
                 orderId,
+                sessionId,
                 command.amountPaise(),
                 command.currency(),
                 "created",
@@ -157,11 +159,14 @@ public class SimulatedPaymentGateway implements PaymentGateway {
     }
 
     @Override
-    public GatewayRefundResult fetchRefund(String gatewayRefundId) {
+    public GatewayRefundResult fetchRefund(String gatewayOrderId, String gatewayRefundId, String refundReference) {
         if (!isAvailable()) {
             throw new GatewayUnavailableException("Simulated payment gateway is disabled.");
         }
-        GatewayRefundResult found = refundsById.get(gatewayRefundId);
+        GatewayRefundResult found = gatewayRefundId != null ? refundsById.get(gatewayRefundId) : null;
+        if (found == null && refundReference != null) {
+            found = refundsByReference.get(refundReference);
+        }
         if (found == null) {
             throw new GatewayRejectedException("Simulated refund not found: " + gatewayRefundId);
         }
@@ -169,7 +174,7 @@ public class SimulatedPaymentGateway implements PaymentGateway {
     }
 
     @Override
-    public List<GatewayRefundResult> fetchPaymentRefunds(String gatewayPaymentId) {
+    public List<GatewayRefundResult> fetchOrderRefunds(String gatewayOrderId, String gatewayPaymentId) {
         if (!isAvailable()) {
             throw new GatewayUnavailableException("Simulated payment gateway is disabled.");
         }

@@ -74,9 +74,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ActiveProfiles("test")
 class PaymentPostgresConcurrencyIntegrationTest {
 
-    private static final String KEY_ID = "rzp_test_conc_key";
-    private static final String KEY_SECRET = "rzp_test_conc_secret_123456";
-    private static final String WEBHOOK_SECRET = "rzp_test_conc_wh_secret_123456";
+    private static final String APP_ID = "cf_test_conc_app";
+    private static final String SECRET_KEY = "cf_test_conc_secret_123456";
     private static final ZoneId IST = ZoneId.of("Asia/Kolkata");
 
     @RegisterExtension
@@ -88,10 +87,12 @@ class PaymentPostgresConcurrencyIntegrationTest {
     static void overrideGatewayProps(DynamicPropertyRegistry registry) {
         registry.add("grydfynd.payment.gateway-enabled", () -> "true");
         registry.add("grydfynd.payment.simulated-gateway-enabled", () -> "false");
-        registry.add("grydfynd.payment.razorpay.base-url", () -> wireMock.baseUrl());
-        registry.add("grydfynd.payment.razorpay.key-id", () -> KEY_ID);
-        registry.add("grydfynd.payment.razorpay.key-secret", () -> KEY_SECRET);
-        registry.add("grydfynd.payment.razorpay.webhook-secret", () -> WEBHOOK_SECRET);
+        registry.add("grydfynd.payment.cashfree.mode", () -> "sandbox");
+        registry.add("grydfynd.payment.cashfree.base-url", () -> wireMock.baseUrl());
+        registry.add("grydfynd.payment.cashfree.api-version", () -> "2025-01-01");
+        registry.add("grydfynd.payment.cashfree.app-id", () -> APP_ID);
+        registry.add("grydfynd.payment.cashfree.secret-key", () -> SECRET_KEY);
+        registry.add("grydfynd.payment.cashfree.webhook-secret", () -> SECRET_KEY);
         registry.add("grydfynd.payment.max-payment-pending-extension-minutes", () -> "5");
         registry.add("grydfynd.payment.payment-order-validity-minutes", () -> "5");
     }
@@ -170,7 +171,7 @@ class PaymentPostgresConcurrencyIntegrationTest {
         BookingDetails hold = createHoldFor(customerA, 8);
         wireMock.stubFor(com.github.tomakehurst.wiremock.client.WireMock.post(urlEqualTo("/orders"))
                 .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")
-                        .withBody("{\"id\":\"order_conc_shared_" + UUID.randomUUID().toString().substring(0, 6) + "\",\"amount\":150000,\"currency\":\"INR\",\"status\":\"created\"}")));
+                        .withBody("{\"order_id\":\"cf_order_conc_shared_" + UUID.randomUUID().toString().substring(0, 6) + "\",\"payment_session_id\":\"sess_shared_1\",\"order_amount\":1500.00,\"order_currency\":\"INR\",\"order_status\":\"ACTIVE\"}")));
 
         int threads = 6;
         ExecutorService pool = Executors.newFixedThreadPool(threads);
@@ -219,7 +220,7 @@ class PaymentPostgresConcurrencyIntegrationTest {
 
         wireMock.stubFor(com.github.tomakehurst.wiremock.client.WireMock.post(urlEqualTo("/orders"))
                 .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")
-                        .withBody("{\"id\":\"%s\",\"amount\":150000,\"currency\":\"INR\",\"status\":\"created\"}".formatted(orderId))));
+                        .withBody("{\"order_id\":\"%s\",\"payment_session_id\":\"sess_race_1\",\"order_amount\":1500.00,\"order_currency\":\"INR\",\"order_status\":\"ACTIVE\"}".formatted(orderId))));
 
         MvcResult created = mockMvc.perform(post("/api/v1/payments/orders")
                         .header("Authorization", "Bearer " + tokA)
@@ -230,15 +231,15 @@ class PaymentPostgresConcurrencyIntegrationTest {
                 .andReturn();
         String attemptId = objectMapper.readTree(created.getResponse().getContentAsString()).path("attemptId").asText();
 
-        wireMock.stubFor(com.github.tomakehurst.wiremock.client.WireMock.get(urlEqualTo("/payments/" + paymentId))
+        wireMock.stubFor(com.github.tomakehurst.wiremock.client.WireMock.get(urlEqualTo("/orders/" + orderId + "/payments"))
                 .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")
-                        .withBody("{\"id\":\"%s\",\"order_id\":\"%s\",\"amount\":150000,\"currency\":\"INR\",\"status\":\"captured\",\"captured\":true,\"method\":\"upi\"}".formatted(paymentId, orderId))));
+                        .withBody("[{\"cf_payment_id\":\"" + paymentId + "\",\"order_id\":\"" + orderId + "\",\"payment_amount\":1500.00,\"payment_currency\":\"INR\",\"payment_status\":\"SUCCESS\",\"is_captured\":true,\"payment_group\":\"upi\"}]")));
 
-        String checkoutSig = HmacSignatureVerifier.computeHmacSha256Hex(orderId + "|" + paymentId, KEY_SECRET);
+        String ts = "1733050000000";
         String webhookBody = """
-                {"event":"payment.captured","payload":{"payment":{"entity":{"id":"%s","order_id":"%s","amount":150000,"currency":"INR","status":"captured","captured":true,"method":"upi"}}}}
-                """.formatted(paymentId, orderId).trim();
-        String webhookSig = HmacSignatureVerifier.computeHmacSha256Hex(webhookBody, WEBHOOK_SECRET);
+                {"type":"PAYMENT_SUCCESS_WEBHOOK","data":{"order":{"order_id":"%s","order_amount":1500.00,"order_currency":"INR"},"payment":{"cf_payment_id":"%s","payment_status":"SUCCESS","payment_amount":1500.00,"payment_currency":"INR","payment_group":"upi"}}}
+                """.formatted(orderId, paymentId).trim();
+        String webhookSig = HmacSignatureVerifier.computeHmacSha256Base64(ts + webhookBody, SECRET_KEY);
 
         ExecutorService pool = Executors.newFixedThreadPool(2);
         CountDownLatch ready = new CountDownLatch(2);
@@ -253,18 +254,17 @@ class PaymentPostgresConcurrencyIntegrationTest {
                             .content(objectMapper.writeValueAsString(Map.of(
                                     "bookingId", hold.getId(),
                                     "attemptId", attemptId,
-                                    "gatewayOrderId", orderId,
-                                    "gatewayPaymentId", paymentId,
-                                    "gatewaySignature", checkoutSig))))
+                                    "gatewayOrderId", orderId))))
                     .andReturn().getResponse().getStatus();
         });
 
         Future<Integer> whFuture = pool.submit(() -> {
             ready.countDown();
             fire.await();
-            return mockMvc.perform(post("/api/v1/webhooks/razorpay")
-                            .header("X-Razorpay-Signature", webhookSig)
-                            .header("X-Razorpay-Event-Id", "evt_race_" + paymentId)
+            return mockMvc.perform(post("/api/v1/webhooks/cashfree")
+                            .header("x-webhook-signature", webhookSig)
+                            .header("x-webhook-timestamp", ts)
+                            .header("x-idempotency-key", "evt_race_" + paymentId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(webhookBody))
                     .andReturn().getResponse().getStatus();
@@ -296,11 +296,11 @@ class PaymentPostgresConcurrencyIntegrationTest {
                 .inScenario("dupOrders").whenScenarioStateIs("Started")
                 .willSetStateTo("second")
                 .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")
-                        .withBody("{\"id\":\"%s\",\"amount\":150000,\"currency\":\"INR\",\"status\":\"created\"}".formatted(order1))));
+                        .withBody("{\"order_id\":\"%s\",\"payment_session_id\":\"sess_dup_1\",\"order_amount\":1500.00,\"order_currency\":\"INR\",\"order_status\":\"ACTIVE\"}".formatted(order1))));
         wireMock.stubFor(com.github.tomakehurst.wiremock.client.WireMock.post(urlEqualTo("/orders"))
                 .inScenario("dupOrders").whenScenarioStateIs("second")
                 .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")
-                        .withBody("{\"id\":\"%s\",\"amount\":150000,\"currency\":\"INR\",\"status\":\"created\"}".formatted(order2))));
+                        .withBody("{\"order_id\":\"%s\",\"payment_session_id\":\"sess_dup_2\",\"order_amount\":1500.00,\"order_currency\":\"INR\",\"order_status\":\"ACTIVE\"}".formatted(order2))));
 
         MvcResult r1 = mockMvc.perform(post("/api/v1/payments/orders")
                         .header("Authorization", "Bearer " + tokA).header("Idempotency-Key", "dup-k1")
@@ -324,7 +324,7 @@ class PaymentPostgresConcurrencyIntegrationTest {
             ready.countDown();
             fire.await();
             orchestrationService.recordCapturedPayment(att1,
-                    new GatewayPaymentDetails("RAZORPAY", pay1, order1, 150000, "INR",
+                    new GatewayPaymentDetails("CASHFREE", pay1, order1, 150000, "INR",
                             GatewayPaymentStatus.CAPTURED, "upi", null, null, Instant.now(), "{}"),
                     null, ActorType.WEBHOOK, null, "TEST_DUP_1");
             return null;
@@ -333,7 +333,7 @@ class PaymentPostgresConcurrencyIntegrationTest {
             ready.countDown();
             fire.await();
             orchestrationService.recordCapturedPayment(att2,
-                    new GatewayPaymentDetails("RAZORPAY", pay2, order2, 150000, "INR",
+                    new GatewayPaymentDetails("CASHFREE", pay2, order2, 150000, "INR",
                             GatewayPaymentStatus.CAPTURED, "card", null, null, Instant.now(), "{}"),
                     null, ActorType.WEBHOOK, null, "TEST_DUP_2");
             return null;
@@ -364,7 +364,7 @@ class PaymentPostgresConcurrencyIntegrationTest {
         String payA = "pay_late_re_" + UUID.randomUUID().toString().substring(0, 6);
         wireMock.stubFor(com.github.tomakehurst.wiremock.client.WireMock.post(urlEqualTo("/orders"))
                 .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")
-                        .withBody("{\"id\":\"%s\",\"amount\":150000,\"currency\":\"INR\",\"status\":\"created\"}".formatted(orderA))));
+                        .withBody("{\"order_id\":\"%s\",\"payment_session_id\":\"sess_late_a\",\"order_amount\":1500.00,\"order_currency\":\"INR\",\"order_status\":\"ACTIVE\"}".formatted(orderA))));
         mockMvc.perform(post("/api/v1/payments/orders")
                         .header("Authorization", "Bearer " + tokA).header("Idempotency-Key", "late-a")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -388,9 +388,9 @@ class PaymentPostgresConcurrencyIntegrationTest {
                 posRequest(11, customerB.getFullName(), "9876500001"),
                 "pos-b-" + UUID.randomUUID());
 
-        wireMock.stubFor(com.github.tomakehurst.wiremock.client.WireMock.get(urlEqualTo("/payments/" + payA))
+        wireMock.stubFor(com.github.tomakehurst.wiremock.client.WireMock.get(urlEqualTo("/orders/" + orderA + "/payments"))
                 .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")
-                        .withBody("{\"id\":\"%s\",\"order_id\":\"%s\",\"amount\":150000,\"currency\":\"INR\",\"status\":\"captured\",\"captured\":true}".formatted(payA, orderA))));
+                        .withBody("[{\"cf_payment_id\":\"%s\",\"order_id\":\"%s\",\"payment_amount\":1500.00,\"payment_currency\":\"INR\",\"payment_status\":\"SUCCESS\",\"is_captured\":true}]".formatted(payA, orderA))));
         sendWebhook(orderA, payA, "evt_late_re_" + payA);
 
         assertThat(reservationRepository.findById(resA.getId()).orElseThrow().getReservationStatus())
@@ -406,7 +406,7 @@ class PaymentPostgresConcurrencyIntegrationTest {
         String payFree = "pay_late_free_" + UUID.randomUUID().toString().substring(0, 6);
         wireMock.stubFor(com.github.tomakehurst.wiremock.client.WireMock.post(urlEqualTo("/orders"))
                 .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")
-                        .withBody("{\"id\":\"%s\",\"amount\":150000,\"currency\":\"INR\",\"status\":\"created\"}".formatted(orderFree))));
+                        .withBody("{\"order_id\":\"%s\",\"payment_session_id\":\"sess_late_free\",\"order_amount\":1500.00,\"order_currency\":\"INR\",\"order_status\":\"ACTIVE\"}".formatted(orderFree))));
         mockMvc.perform(post("/api/v1/payments/orders")
                         .header("Authorization", "Bearer " + tokA).header("Idempotency-Key", "late-free")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -422,9 +422,9 @@ class PaymentPostgresConcurrencyIntegrationTest {
                 .willReturn(aResponse().withStatus(503)));
         expiryService.expireStaleHolds();
 
-        wireMock.stubFor(com.github.tomakehurst.wiremock.client.WireMock.get(urlEqualTo("/payments/" + payFree))
+        wireMock.stubFor(com.github.tomakehurst.wiremock.client.WireMock.get(urlEqualTo("/orders/" + orderFree + "/payments"))
                 .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")
-                        .withBody("{\"id\":\"%s\",\"order_id\":\"%s\",\"amount\":150000,\"currency\":\"INR\",\"status\":\"captured\",\"captured\":true}".formatted(payFree, orderFree))));
+                        .withBody("[{\"cf_payment_id\":\"%s\",\"order_id\":\"%s\",\"payment_amount\":1500.00,\"payment_currency\":\"INR\",\"payment_status\":\"SUCCESS\",\"is_captured\":true}]".formatted(payFree, orderFree))));
         sendWebhook(orderFree, payFree, "evt_late_free_" + payFree);
 
         assertThat(reservationRepository.findById(resFree.getId()).orElseThrow().getReservationStatus())
@@ -447,7 +447,7 @@ class PaymentPostgresConcurrencyIntegrationTest {
         String payCan = "pay_can_" + UUID.randomUUID().toString().substring(0, 6);
         wireMock.stubFor(com.github.tomakehurst.wiremock.client.WireMock.post(urlEqualTo("/orders"))
                 .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")
-                        .withBody("{\"id\":\"%s\",\"amount\":150000,\"currency\":\"INR\",\"status\":\"created\"}".formatted(orderCan))));
+                        .withBody("{\"order_id\":\"%s\",\"payment_session_id\":\"sess_can\",\"order_amount\":1500.00,\"order_currency\":\"INR\",\"order_status\":\"ACTIVE\"}".formatted(orderCan))));
         mockMvc.perform(post("/api/v1/payments/orders")
                         .header("Authorization", "Bearer " + tokA).header("Idempotency-Key", "can-k1")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -456,9 +456,9 @@ class PaymentPostgresConcurrencyIntegrationTest {
 
         cancellationService.cancelBooking(holdCan.getId(), customerA.getId(), "Cancelled before settlement");
 
-        wireMock.stubFor(com.github.tomakehurst.wiremock.client.WireMock.get(urlEqualTo("/payments/" + payCan))
+        wireMock.stubFor(com.github.tomakehurst.wiremock.client.WireMock.get(urlEqualTo("/orders/" + orderCan + "/payments"))
                 .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")
-                        .withBody("{\"id\":\"%s\",\"order_id\":\"%s\",\"amount\":150000,\"currency\":\"INR\",\"status\":\"captured\",\"captured\":true}".formatted(payCan, orderCan))));
+                        .withBody("[{\"cf_payment_id\":\"%s\",\"order_id\":\"%s\",\"payment_amount\":1500.00,\"payment_currency\":\"INR\",\"payment_status\":\"SUCCESS\",\"is_captured\":true}]".formatted(payCan, orderCan))));
         sendWebhook(orderCan, payCan, "evt_can_" + payCan);
 
         assertThat(reservationRepository.findById(holdCan.getReservation().getId()).orElseThrow().getReservationStatus())
@@ -486,7 +486,7 @@ class PaymentPostgresConcurrencyIntegrationTest {
         lateOnlineAttempt.setBooking(bookingDetailsRepository.findById(posBooked.getBookingId()).orElseThrow());
         lateOnlineAttempt.setReservation(reservationRepository.findById(posBooked.getReservationId()).orElseThrow());
         lateOnlineAttempt.setTenant(tenant);
-        lateOnlineAttempt.setGatewayName("RAZORPAY");
+        lateOnlineAttempt.setGatewayName("CASHFREE");
         lateOnlineAttempt.setGatewayOrderId(offOrderId);
         lateOnlineAttempt.setAmountPaise(150000);
         lateOnlineAttempt.setCurrency("INR");
@@ -495,7 +495,7 @@ class PaymentPostgresConcurrencyIntegrationTest {
 
         orchestrationService.recordCapturedPayment(
                 lateOnlineAttempt.getId(),
-                new GatewayPaymentDetails("RAZORPAY", offPayId, offOrderId,
+                new GatewayPaymentDetails("CASHFREE", offPayId, offOrderId,
                         150000, "INR", GatewayPaymentStatus.CAPTURED, "upi", null, null, Instant.now(), "{}"),
                 null, ActorType.WEBHOOK, null, "RACE_OFFLINE"
         );
@@ -510,13 +510,15 @@ class PaymentPostgresConcurrencyIntegrationTest {
     }
 
     private void sendWebhook(String orderId, String paymentId, String eventId) throws Exception {
+        String ts = "1733050000000";
         String body = """
-                {"event":"payment.captured","payload":{"payment":{"entity":{"id":"%s","order_id":"%s","amount":150000,"currency":"INR","status":"captured","captured":true,"method":"upi"}}}}
-                """.formatted(paymentId, orderId).trim();
-        String sig = HmacSignatureVerifier.computeHmacSha256Hex(body, WEBHOOK_SECRET);
-        mockMvc.perform(post("/api/v1/webhooks/razorpay")
-                        .header("X-Razorpay-Signature", sig)
-                        .header("X-Razorpay-Event-Id", eventId)
+                {"type":"PAYMENT_SUCCESS_WEBHOOK","data":{"order":{"order_id":"%s","order_amount":1500.00,"order_currency":"INR"},"payment":{"cf_payment_id":"%s","payment_status":"SUCCESS","payment_amount":1500.00,"payment_currency":"INR","payment_group":"upi"}}}
+                """.formatted(orderId, paymentId).trim();
+        String sig = HmacSignatureVerifier.computeHmacSha256Base64(ts + body, SECRET_KEY);
+        mockMvc.perform(post("/api/v1/webhooks/cashfree")
+                        .header("x-webhook-signature", sig)
+                        .header("x-webhook-timestamp", ts)
+                        .header("x-idempotency-key", eventId)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
                 .andExpect(status().isOk());

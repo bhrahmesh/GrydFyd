@@ -7,11 +7,9 @@ import com.grydfynd.booking.enums.ActorType;
 import com.grydfynd.payment.config.PaymentProperties;
 import com.grydfynd.payment.dto.WebhookReceiptResponse;
 import com.grydfynd.payment.entity.PaymentAttempt;
-import com.grydfynd.payment.entity.PaymentRecord;
 import com.grydfynd.payment.entity.Refund;
 import com.grydfynd.payment.entity.WebhookEvent;
 import com.grydfynd.payment.enums.*;
-import com.grydfynd.payment.exception.GatewayTimeoutException;
 import com.grydfynd.payment.exception.GatewayUnavailableException;
 import com.grydfynd.payment.exception.WebhookSignatureException;
 import com.grydfynd.payment.gateway.*;
@@ -25,12 +23,11 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Persistent Razorpay webhook inbox + idempotent processor.
+ * Persistent webhook inbox + idempotent processor for Cashfree (and dev simulated gateway).
  * Verifies exact raw request body signatures, persists deduplicated sanitized payloads,
  * prevents out-of-order state regression, and routes captures into PaymentOrchestrationService.
  */
@@ -79,18 +76,19 @@ public class WebhookProcessingService {
         this.objectMapper = objectMapper;
     }
 
-    public WebhookReceiptResponse receiveRazorpayWebhook(
+    public WebhookReceiptResponse receiveCashfreeWebhook(
             String rawBody,
             String signatureHeader,
-            String eventIdHeader) {
+            String timestampHeader,
+            String idempotencyKeyHeader) {
 
-        RazorpayPaymentGateway razorpay = gatewayRegistry.getRazorpayGateway();
-        if (!razorpay.verifyWebhookSignature(rawBody, signatureHeader)) {
-            log.warn("Rejected Razorpay webhook due to invalid or missing signature");
-            throw new WebhookSignatureException("Invalid webhook signature");
+        CashfreePaymentGateway cashfree = gatewayRegistry.getCashfreeGateway();
+        if (!cashfree.verifyWebhookSignature(rawBody, signatureHeader, timestampHeader)) {
+            log.warn("Rejected Cashfree webhook due to invalid or missing signature/timestamp");
+            throw new WebhookSignatureException("Invalid Cashfree webhook signature");
         }
 
-        return ingestAndProcess(GatewayType.RAZORPAY.name(), rawBody, eventIdHeader);
+        return ingestAndProcess(GatewayType.CASHFREE.name(), rawBody, idempotencyKeyHeader);
     }
 
     public WebhookReceiptResponse receiveSimulatedWebhook(
@@ -210,7 +208,7 @@ public class WebhookProcessingService {
     }
 
     private void executeClaimedEvent(ClaimedEvent event) throws Exception {
-        if (event.eventType() != null && event.eventType().startsWith("refund.")) {
+        if (isRefundEvent(event.eventType())) {
             executeClaimedRefundEvent(event);
             return;
         }
@@ -223,7 +221,7 @@ public class WebhookProcessingService {
 
         PaymentGateway gateway = gatewayRegistry.requireByName(attempt.getGatewayName());
 
-        // Never trust out-of-order payload fields blindly if we can verify authoritatively from gateway API
+        // Never trust webhook payload fields blindly: verify authoritatively from gateway API
         GatewayPaymentDetails authoritative = fetchAuthoritativePayment(gateway, event, attempt);
         if (authoritative == null) {
             throw new GatewayUnavailableException("Unable to verify payment details from gateway for webhook event " + event.id());
@@ -233,14 +231,13 @@ public class WebhookProcessingService {
                 && !authoritative.gatewayOrderId().equals(attempt.getGatewayOrderId())) {
             throw new IllegalStateException("Authoritative payment order mismatch during webhook processing");
         }
-        if (authoritative.amountPaise() > 0 && authoritative.amountPaise() != attempt.getAmountPaise()) {
-            throw new IllegalStateException("Authoritative payment amount mismatch during webhook processing");
-        }
-        if (authoritative.currency() != null && !attempt.getCurrency().equalsIgnoreCase(authoritative.currency())) {
-            throw new IllegalStateException("Authoritative payment currency mismatch during webhook processing");
-        }
-
         if (authoritative.status() == GatewayPaymentStatus.CAPTURED) {
+            if (authoritative.amountPaise() > 0 && authoritative.amountPaise() != attempt.getAmountPaise()) {
+                throw new IllegalStateException("Authoritative payment amount mismatch during webhook processing");
+            }
+            if (authoritative.currency() != null && !attempt.getCurrency().equalsIgnoreCase(authoritative.currency())) {
+                throw new IllegalStateException("Authoritative payment currency mismatch during webhook processing");
+            }
             orchestrationService.recordCapturedPayment(
                     attempt.getId(),
                     authoritative,
@@ -261,15 +258,33 @@ public class WebhookProcessingService {
     private void executeClaimedRefundEvent(ClaimedEvent event) throws Exception {
         JsonNode root = objectMapper.readTree(event.sanitizedPayload());
         JsonNode refundNode = root.path("refund");
-        String gatewayRefundId = textOrNull(refundNode, "id");
-        String gatewayPaymentId = textOrNull(refundNode, "payment_id");
+
+        String gatewayRefundId = firstNonNull(scalarTextOrNull(refundNode, "cf_refund_id"), textOrNull(refundNode, "id"));
+        String gatewayPaymentId = firstNonNull(scalarTextOrNull(refundNode, "cf_payment_id"), textOrNull(refundNode, "payment_id"));
         if (gatewayPaymentId == null) {
             gatewayPaymentId = event.gatewayPaymentId();
         }
-        String refundReference = textOrNull(refundNode, "refund_reference");
+        String refundReference = firstNonNull(textOrNull(refundNode, "refund_id"), textOrNull(refundNode, "refund_reference"));
+        String orderId = firstNonNull(event.gatewayOrderId(), textOrNull(refundNode, "order_id"));
+        if (orderId == null && gatewayRefundId != null) {
+            orderId = refundRepository.findByGatewayProviderAndGatewayRefundId(event.gatewayName(), gatewayRefundId)
+                    .map(r -> r.getPaymentRecord().getGatewayOrderId())
+                    .orElse(null);
+        }
+        if (orderId == null && refundReference != null) {
+            orderId = refundRepository.findByRefundReference(refundReference)
+                    .map(r -> r.getPaymentRecord().getGatewayOrderId())
+                    .orElse(null);
+        }
+        if (orderId == null && gatewayPaymentId != null) {
+            orderId = paymentRecordRepository.findByGatewayNameAndGatewayPaymentId(event.gatewayName(), gatewayPaymentId)
+                    .map(pr -> pr.getGatewayOrderId())
+                    .orElse(null);
+        }
 
         PaymentGateway gateway = gatewayRegistry.requireByName(event.gatewayName());
-        GatewayRefundResult authoritative = fetchAuthoritativeRefund(gateway, event, gatewayRefundId, gatewayPaymentId, refundReference);
+        GatewayRefundResult authoritative = fetchAuthoritativeRefund(
+                gateway, event, orderId, gatewayRefundId, gatewayPaymentId, refundReference);
         if (authoritative == null) {
             throw new GatewayUnavailableException("Unable to verify refund details from gateway for webhook event " + event.id());
         }
@@ -290,22 +305,28 @@ public class WebhookProcessingService {
     private GatewayRefundResult fetchAuthoritativeRefund(
             PaymentGateway gateway,
             ClaimedEvent event,
+            String gatewayOrderId,
             String gatewayRefundId,
             String gatewayPaymentId,
             String refundReference) {
         if (!gateway.isAvailable()) {
             throw new GatewayUnavailableException("Gateway unavailable to verify refund webhook event " + event.id());
         }
-        if (gatewayRefundId != null) {
-            return gateway.fetchRefund(gatewayRefundId);
-        }
-        if (gatewayPaymentId != null) {
-            List<GatewayRefundResult> list = gateway.fetchPaymentRefunds(gatewayPaymentId);
-            for (GatewayRefundResult r : list) {
-                if (refundReference != null && refundReference.equals(r.refundReferenceNote())) {
-                    return r;
-                }
+        if (gateway.isSimulated()) {
+            if (gatewayRefundId != null || refundReference != null) {
+                return gateway.fetchRefund(gatewayOrderId, gatewayRefundId, refundReference);
             }
+            if (gatewayPaymentId != null) {
+                List<GatewayRefundResult> list = gateway.fetchOrderRefunds(gatewayOrderId, gatewayPaymentId);
+                return list.isEmpty() ? null : list.get(0);
+            }
+            return null;
+        }
+        if (gatewayOrderId != null) {
+            if (refundReference != null || gatewayRefundId != null) {
+                return gateway.fetchRefund(gatewayOrderId, gatewayRefundId, refundReference);
+            }
+            List<GatewayRefundResult> list = gateway.fetchOrderRefunds(gatewayOrderId, gatewayPaymentId);
             return list.isEmpty() ? null : list.get(0);
         }
         return null;
@@ -365,7 +386,7 @@ public class WebhookProcessingService {
         }
 
         if (refund.getRefundStatus() == RefundStatus.PROCESSED || refund.getRefundStatus() == RefundStatus.FAILED) {
-            // Terminal states must never regress on out-of-order refund.created webhook
+            // Terminal states must never regress on out-of-order webhooks
             return;
         }
 
@@ -450,18 +471,43 @@ public class WebhookProcessingService {
             PaymentGateway gateway,
             ClaimedEvent event,
             PaymentAttempt attempt) {
-        if (event.gatewayPaymentId() != null && gateway.isAvailable()) {
-            return gateway.fetchPayment(event.gatewayPaymentId());
+        if (!gateway.isAvailable()) {
+            throw new GatewayUnavailableException("Gateway unavailable to verify webhook event " + event.id());
         }
-        if (attempt.getGatewayOrderId() != null && gateway.isAvailable()) {
-            List<GatewayPaymentDetails> payments = gateway.fetchOrderPayments(attempt.getGatewayOrderId());
-            return payments.stream()
-                    .filter(p -> p.status() == GatewayPaymentStatus.CAPTURED)
-                    .findFirst()
-                    .orElse(payments.isEmpty() ? null : payments.get(0));
+        if (gateway.isSimulated()) {
+            if (event.gatewayPaymentId() != null) {
+                return gateway.fetchPayment(event.gatewayPaymentId());
+            }
+            if (attempt.getGatewayOrderId() != null) {
+                List<GatewayPaymentDetails> payments = gateway.fetchOrderPayments(attempt.getGatewayOrderId());
+                return payments.stream()
+                        .filter(p -> p.status() == GatewayPaymentStatus.CAPTURED)
+                        .findFirst()
+                        .orElse(payments.isEmpty() ? null : payments.get(0));
+            }
+            return null;
         }
-        // If gateway temporarily disabled during unit webhook replay test without live HTTP, throw to trigger retry
-        throw new GatewayUnavailableException("Gateway unavailable to verify webhook event " + event.id());
+
+        String orderId = attempt.getGatewayOrderId() != null ? attempt.getGatewayOrderId() : event.gatewayOrderId();
+        if (orderId == null) {
+            return null;
+        }
+        List<GatewayPaymentDetails> payments = gateway.fetchOrderPayments(orderId);
+        if (payments.isEmpty()) {
+            return null;
+        }
+        if (event.gatewayPaymentId() != null) {
+            Optional<GatewayPaymentDetails> exact = payments.stream()
+                    .filter(p -> event.gatewayPaymentId().equals(p.gatewayPaymentId()))
+                    .findFirst();
+            if (exact.isPresent()) {
+                return exact.get();
+            }
+        }
+        return payments.stream()
+                .filter(p -> p.status() == GatewayPaymentStatus.CAPTURED)
+                .findFirst()
+                .orElse(payments.get(payments.size() - 1));
     }
 
     private PaymentAttempt resolveAttempt(String gatewayName, String orderId, String paymentId) {
@@ -551,6 +597,103 @@ public class WebhookProcessingService {
     ) {}
 
     private ParsedWebhook parseWebhook(String gatewayName, String rawBody, String providerEventId) {
+        if (GatewayType.CASHFREE.name().equalsIgnoreCase(gatewayName)) {
+            return parseCashfreeWebhook(rawBody, providerEventId);
+        }
+        return parseSimulatedWebhook(rawBody, providerEventId);
+    }
+
+    private ParsedWebhook parseCashfreeWebhook(String rawBody, String providerEventId) {
+        try {
+            JsonNode root = objectMapper.readTree(rawBody);
+            String eventType = textOrDefault(root, "type", textOrDefault(root, "event", "unknown"));
+            JsonNode data = root.path("data");
+            JsonNode orderNode = data.path("order");
+            JsonNode paymentNode = data.path("payment");
+            JsonNode refundNode = data.path("refund");
+
+            String paymentId = firstNonNull(
+                    scalarTextOrNull(paymentNode, "cf_payment_id"),
+                    scalarTextOrNull(refundNode, "cf_payment_id")
+            );
+            String orderId = firstNonNull(
+                    textOrNull(orderNode, "order_id"),
+                    firstNonNull(textOrNull(refundNode, "order_id"), textOrNull(paymentNode, "order_id"))
+            );
+            String refundId = scalarTextOrNull(refundNode, "cf_refund_id");
+            String refundRef = textOrNull(refundNode, "refund_id");
+            String refundStatus = textOrDefault(refundNode, "refund_status", "UNKNOWN");
+
+            String sha256 = HmacSignatureVerifier.sha256Hex(rawBody);
+            String cleanProviderId = trimToNull(providerEventId);
+            String dedupKey;
+            if (cleanProviderId != null) {
+                dedupKey = "EVT:" + cleanProviderId;
+            } else if (isRefundEvent(eventType) && refundId != null) {
+                dedupKey = eventType + ":RFND:" + refundId + ":" + refundStatus;
+            } else if (paymentId != null) {
+                dedupKey = eventType + ":PAY:" + paymentId;
+            } else if (orderId != null) {
+                dedupKey = eventType + ":ORD:" + orderId + ":" + sha256.substring(0, 12);
+            } else {
+                dedupKey = eventType + ":SHA:" + sha256;
+            }
+
+            // PII minimization: strip customer_details, upi_id, card numbers before persistence
+            ObjectNode sanitized = objectMapper.createObjectNode();
+            sanitized.put("type", eventType);
+            copyField(root, sanitized, "event_time");
+
+            if (!paymentNode.isMissingNode() && paymentNode.isObject()) {
+                ObjectNode sp = objectMapper.createObjectNode();
+                copyField(paymentNode, sp, "cf_payment_id");
+                copyField(paymentNode, sp, "payment_status");
+                copyField(paymentNode, sp, "payment_amount");
+                copyField(paymentNode, sp, "payment_currency");
+                copyField(paymentNode, sp, "payment_message");
+                copyField(paymentNode, sp, "payment_time");
+                copyField(paymentNode, sp, "payment_group");
+                copyField(paymentNode, sp, "error_details");
+                sanitized.set("payment", sp);
+            }
+            if (!orderNode.isMissingNode() && orderNode.isObject()) {
+                ObjectNode so = objectMapper.createObjectNode();
+                copyField(orderNode, so, "order_id");
+                copyField(orderNode, so, "order_amount");
+                copyField(orderNode, so, "order_currency");
+                sanitized.set("order", so);
+            }
+            if (!refundNode.isMissingNode() && refundNode.isObject()) {
+                ObjectNode sr = objectMapper.createObjectNode();
+                copyField(refundNode, sr, "cf_refund_id");
+                copyField(refundNode, sr, "cf_payment_id");
+                copyField(refundNode, sr, "refund_id");
+                copyField(refundNode, sr, "order_id");
+                copyField(refundNode, sr, "refund_amount");
+                copyField(refundNode, sr, "refund_currency");
+                copyField(refundNode, sr, "refund_status");
+                copyField(refundNode, sr, "status_description");
+                copyField(refundNode, sr, "processed_at");
+                if (refundRef != null) {
+                    sr.put("refund_reference", refundRef);
+                }
+                sanitized.set("refund", sr);
+            }
+
+            return new ParsedWebhook(
+                    eventType,
+                    orderId,
+                    paymentId,
+                    sha256,
+                    objectMapper.writeValueAsString(sanitized),
+                    dedupKey
+            );
+        } catch (Exception ex) {
+            throw new IllegalArgumentException("Malformed Cashfree webhook JSON payload", ex);
+        }
+    }
+
+    private ParsedWebhook parseSimulatedWebhook(String rawBody, String providerEventId) {
         try {
             JsonNode root = objectMapper.readTree(rawBody);
             String eventType = textOrDefault(root, "event", "unknown");
@@ -587,7 +730,6 @@ public class WebhookProcessingService {
                 dedupKey = eventType + ":SHA:" + sha256;
             }
 
-            // PII minimization: strip customer email, contact, notes PII before persistence
             ObjectNode sanitized = objectMapper.createObjectNode();
             sanitized.put("event", eventType);
             if (!paymentEntity.isMissingNode()) {
@@ -641,10 +783,23 @@ public class WebhookProcessingService {
         }
     }
 
+    private static boolean isRefundEvent(String eventType) {
+        return eventType != null && (eventType.startsWith("refund.") || eventType.startsWith("REFUND_"));
+    }
+
     private void copyField(JsonNode src, ObjectNode dest, String field) {
         if (src.has(field) && !src.get(field).isNull()) {
             dest.set(field, src.get(field));
         }
+    }
+
+    private static String scalarTextOrNull(JsonNode node, String field) {
+        JsonNode val = node.path(field);
+        if (val.isMissingNode() || val.isNull()) {
+            return null;
+        }
+        String s = val.asText();
+        return s == null || s.isBlank() ? null : s.trim();
     }
 
     private static String textOrNull(JsonNode node, String field) {
@@ -655,6 +810,10 @@ public class WebhookProcessingService {
     private static String textOrDefault(JsonNode node, String field, String fallback) {
         String v = textOrNull(node, field);
         return v != null ? v : fallback;
+    }
+
+    private static String firstNonNull(String a, String b) {
+        return a != null ? a : b;
     }
 
     private static String trimToNull(String s) {

@@ -7,6 +7,10 @@ import com.grydfynd.auth.entity.User;
 import com.grydfynd.auth.enums.RoleType;
 import com.grydfynd.auth.repository.UserRepository;
 import com.grydfynd.auth.security.JwtService;
+import com.grydfynd.auth.service.AuthService;
+import com.grydfynd.auth.service.RefreshTokenService;
+import com.grydfynd.tenant.repository.TenantMembershipRepository;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import com.grydfynd.booking.dto.CreateHoldRequest;
 import com.grydfynd.booking.entity.BookingDetails;
 import com.grydfynd.booking.repository.BookingDetailsRepository;
@@ -65,9 +69,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @ActiveProfiles("test")
 class PaymentGatewayWireMockIntegrationTest {
 
-    private static final String KEY_ID = "rzp_test_wm_key";
-    private static final String KEY_SECRET = "rzp_test_wm_secret_123456";
-    private static final String WEBHOOK_SECRET = "rzp_test_wm_wh_secret_123456";
+    private static final String APP_ID = "cf_test_wm_app_id";
+    private static final String SECRET_KEY = "cf_test_wm_secret_123456";
     private static final ZoneId IST = ZoneId.of("Asia/Kolkata");
 
     @RegisterExtension
@@ -79,12 +82,14 @@ class PaymentGatewayWireMockIntegrationTest {
     static void overrideGatewayProps(DynamicPropertyRegistry registry) {
         registry.add("grydfynd.payment.gateway-enabled", () -> "true");
         registry.add("grydfynd.payment.simulated-gateway-enabled", () -> "false");
-        registry.add("grydfynd.payment.razorpay.base-url", () -> wireMock.baseUrl());
-        registry.add("grydfynd.payment.razorpay.key-id", () -> KEY_ID);
-        registry.add("grydfynd.payment.razorpay.key-secret", () -> KEY_SECRET);
-        registry.add("grydfynd.payment.razorpay.webhook-secret", () -> WEBHOOK_SECRET);
-        registry.add("grydfynd.payment.razorpay.connect-timeout-ms", () -> "500");
-        registry.add("grydfynd.payment.razorpay.read-timeout-ms", () -> "600");
+        registry.add("grydfynd.payment.cashfree.mode", () -> "sandbox");
+        registry.add("grydfynd.payment.cashfree.base-url", () -> wireMock.baseUrl());
+        registry.add("grydfynd.payment.cashfree.api-version", () -> "2025-01-01");
+        registry.add("grydfynd.payment.cashfree.app-id", () -> APP_ID);
+        registry.add("grydfynd.payment.cashfree.secret-key", () -> SECRET_KEY);
+        registry.add("grydfynd.payment.cashfree.webhook-secret", () -> SECRET_KEY);
+        registry.add("grydfynd.payment.cashfree.connect-timeout-ms", () -> "500");
+        registry.add("grydfynd.payment.cashfree.read-timeout-ms", () -> "600");
         registry.add("grydfynd.payment.max-payment-pending-extension-minutes", () -> "5");
         registry.add("grydfynd.payment.payment-order-validity-minutes", () -> "5");
     }
@@ -107,6 +112,9 @@ class PaymentGatewayWireMockIntegrationTest {
     @Autowired private PaymentRecordRepository paymentRecordRepository;
     @Autowired private WebhookEventRepository webhookEventRepository;
     @Autowired private PaymentRecoveryScheduler recoveryScheduler;
+    @Autowired private TenantMembershipRepository tenantMembershipRepository;
+    @Autowired private PasswordEncoder passwordEncoder;
+    @Autowired private RefreshTokenService refreshTokenService;
 
     private User customerA;
     private Ground ground;
@@ -154,15 +162,19 @@ class PaymentGatewayWireMockIntegrationTest {
     @Test
     void orderCreation_validAndUnauthorizedAndExpired_andIdempotency_andBoundedDeadline() throws Exception {
         BookingDetails hold = createHoldFor(customerA, 8);
-        String orderId = "order_wm_" + UUID.randomUUID().toString().substring(0, 8);
+        String orderId = "cf_order_wm_" + UUID.randomUUID().toString().substring(0, 8);
+        String sessionId = "session_wm_" + UUID.randomUUID().toString().substring(0, 12);
 
         wireMock.stubFor(com.github.tomakehurst.wiremock.client.WireMock.post(urlEqualTo("/orders"))
+                .withHeader("x-client-id", equalTo(APP_ID))
+                .withHeader("x-client-secret", equalTo(SECRET_KEY))
+                .withHeader("x-api-version", equalTo("2025-01-01"))
                 .willReturn(aResponse()
                         .withStatus(200)
                         .withHeader("Content-Type", "application/json")
                         .withBody("""
-                                {"id":"%s","amount":150000,"currency":"INR","status":"created","receipt":"%s","created_at":1733050000}
-                                """.formatted(orderId, hold.getBookingReference()))));
+                                {"cf_order_id":"2149460581","order_id":"%s","payment_session_id":"%s","order_amount":1500.00,"order_currency":"INR","order_status":"ACTIVE","created_at":"2026-01-11T18:02:46+05:30"}
+                                """.formatted(orderId, sessionId))));
 
         mockMvc.perform(post("/api/v1/payments/orders")
                         .header("Authorization", "Bearer " + tokB)
@@ -177,9 +189,11 @@ class PaymentGatewayWireMockIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("bookingId", hold.getId()))))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.gatewayName").value("RAZORPAY"))
+                .andExpect(jsonPath("$.gatewayName").value("CASHFREE"))
                 .andExpect(jsonPath("$.simulated").value(false))
                 .andExpect(jsonPath("$.gatewayOrderId").value(orderId))
+                .andExpect(jsonPath("$.paymentSessionId").value(sessionId))
+                .andExpect(jsonPath("$.checkoutKey").value("sandbox"))
                 .andExpect(jsonPath("$.amountPaise").value(150000))
                 .andExpect(jsonPath("$.bookingStatus").value("PAYMENT_PENDING"))
                 .andReturn();
@@ -194,7 +208,8 @@ class PaymentGatewayWireMockIntegrationTest {
                         .content(objectMapper.writeValueAsString(Map.of("bookingId", hold.getId()))))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.attemptId").value(attemptId.toString()))
-                .andExpect(jsonPath("$.gatewayOrderId").value(orderId));
+                .andExpect(jsonPath("$.gatewayOrderId").value(orderId))
+                .andExpect(jsonPath("$.paymentSessionId").value(sessionId));
 
         wireMock.verify(1, postRequestedFor(urlEqualTo("/orders")));
 
@@ -226,7 +241,7 @@ class PaymentGatewayWireMockIntegrationTest {
                         .withStatus(200)
                         .withFixedDelay(1200)
                         .withHeader("Content-Type", "application/json")
-                        .withBody("{\"id\":\"order_delayed\"}")));
+                        .withBody("{\"order_id\":\"order_delayed\",\"payment_session_id\":\"sess_delayed\"}")));
 
         mockMvc.perform(post("/api/v1/payments/orders")
                         .header("Authorization", "Bearer " + tokA)
@@ -239,14 +254,14 @@ class PaymentGatewayWireMockIntegrationTest {
         assertThat(ambiguous.getStatus()).isEqualTo(PaymentAttemptStatus.AMBIGUOUS);
         assertThat(ambiguous.getFailureCode()).isEqualTo("GATEWAY_TIMEOUT");
 
-        String orderId = "order_rec_" + UUID.randomUUID().toString().substring(0, 8);
-        String paymentId = "pay_rec_" + UUID.randomUUID().toString().substring(0, 8);
+        String orderId = "cf_order_rec_" + UUID.randomUUID().toString().substring(0, 8);
+        String paymentId = "150428" + new Random().nextInt(1000, 9999);
         wireMock.stubFor(com.github.tomakehurst.wiremock.client.WireMock.post(urlEqualTo("/orders"))
                 .willReturn(aResponse()
                         .withStatus(200)
                         .withHeader("Content-Type", "application/json")
                         .withBody("""
-                                {"id":"%s","amount":150000,"currency":"INR","status":"created"}
+                                {"order_id":"%s","payment_session_id":"session_rec_1","order_amount":1500.00,"order_currency":"INR","order_status":"ACTIVE"}
                                 """.formatted(orderId))));
 
         MvcResult created = mockMvc.perform(post("/api/v1/payments/orders")
@@ -268,7 +283,7 @@ class PaymentGatewayWireMockIntegrationTest {
                         .withStatus(200)
                         .withHeader("Content-Type", "application/json")
                         .withBody("""
-                                {"items":[{"id":"%s","order_id":"%s","amount":150000,"currency":"INR","status":"captured","captured":true,"method":"upi","created_at":1733050100}]}
+                                [{"cf_payment_id":%s,"order_id":"%s","payment_amount":1500.00,"payment_currency":"INR","payment_status":"SUCCESS","is_captured":true,"payment_group":"upi","payment_completion_time":"2026-01-11T18:05:00+05:30"}]
                                 """.formatted(paymentId, orderId))));
 
         recoveryScheduler.recoverPendingWork();
@@ -282,15 +297,15 @@ class PaymentGatewayWireMockIntegrationTest {
     }
 
     @Test
-    void verification_checksSignature_order_amount_currency_authorizedVsCaptured_andDuplicateIdempotency() throws Exception {
+    void verification_checksOrderAssociation_amount_currency_pendingVsSuccess_andDuplicateIdempotency() throws Exception {
         BookingDetails hold = createHoldFor(customerA, 11);
-        String orderId = "order_ver_" + UUID.randomUUID().toString().substring(0, 8);
-        String paymentId = "pay_ver_" + UUID.randomUUID().toString().substring(0, 8);
+        String orderId = "cf_order_ver_" + UUID.randomUUID().toString().substring(0, 8);
+        String paymentId = "150429" + new Random().nextInt(1000, 9999);
 
         wireMock.stubFor(com.github.tomakehurst.wiremock.client.WireMock.post(urlEqualTo("/orders"))
                 .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")
                         .withBody("""
-                                {"id":"%s","amount":150000,"currency":"INR","status":"created"}
+                                {"order_id":"%s","payment_session_id":"session_ver_1","order_amount":1500.00,"order_currency":"INR","order_status":"ACTIVE"}
                                 """.formatted(orderId))));
 
         MvcResult ordRes = mockMvc.perform(post("/api/v1/payments/orders")
@@ -302,23 +317,11 @@ class PaymentGatewayWireMockIntegrationTest {
                 .andReturn();
         String attemptId = objectMapper.readTree(ordRes.getResponse().getContentAsString()).path("attemptId").asText();
 
-        String validSig = HmacSignatureVerifier.computeHmacSha256Hex(orderId + "|" + paymentId, KEY_SECRET);
-
-        mockMvc.perform(post("/api/v1/payments/verify")
-                        .header("Authorization", "Bearer " + tokA)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of(
-                                "bookingId", hold.getId(),
-                                "attemptId", attemptId,
-                                "gatewayOrderId", orderId,
-                                "gatewayPaymentId", paymentId,
-                                "gatewaySignature", "invalid_sig"))))
-                .andExpect(status().isBadRequest());
-
-        wireMock.stubFor(com.github.tomakehurst.wiremock.client.WireMock.get(urlEqualTo("/payments/" + paymentId))
+        // Order mismatch from Cashfree API
+        wireMock.stubFor(com.github.tomakehurst.wiremock.client.WireMock.get(urlEqualTo("/orders/" + orderId + "/payments"))
                 .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")
                         .withBody("""
-                                {"id":"%s","order_id":"order_WRONG","amount":150000,"currency":"INR","status":"captured","captured":true}
+                                [{"cf_payment_id":%s,"order_id":"order_WRONG","payment_amount":1500.00,"payment_currency":"INR","payment_status":"SUCCESS","is_captured":true}]
                                 """.formatted(paymentId))));
         mockMvc.perform(post("/api/v1/payments/verify")
                         .header("Authorization", "Bearer " + tokA)
@@ -326,15 +329,14 @@ class PaymentGatewayWireMockIntegrationTest {
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "bookingId", hold.getId(),
                                 "attemptId", attemptId,
-                                "gatewayOrderId", orderId,
-                                "gatewayPaymentId", paymentId,
-                                "gatewaySignature", validSig))))
+                                "gatewayOrderId", orderId))))
                 .andExpect(status().isBadRequest());
 
-        wireMock.stubFor(com.github.tomakehurst.wiremock.client.WireMock.get(urlEqualTo("/payments/" + paymentId))
+        // Amount mismatch
+        wireMock.stubFor(com.github.tomakehurst.wiremock.client.WireMock.get(urlEqualTo("/orders/" + orderId + "/payments"))
                 .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")
                         .withBody("""
-                                {"id":"%s","order_id":"%s","amount":100000,"currency":"INR","status":"captured","captured":true}
+                                [{"cf_payment_id":%s,"order_id":"%s","payment_amount":1000.00,"payment_currency":"INR","payment_status":"SUCCESS","is_captured":true}]
                                 """.formatted(paymentId, orderId))));
         mockMvc.perform(post("/api/v1/payments/verify")
                         .header("Authorization", "Bearer " + tokA)
@@ -342,15 +344,14 @@ class PaymentGatewayWireMockIntegrationTest {
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "bookingId", hold.getId(),
                                 "attemptId", attemptId,
-                                "gatewayOrderId", orderId,
-                                "gatewayPaymentId", paymentId,
-                                "gatewaySignature", validSig))))
+                                "gatewayOrderId", orderId))))
                 .andExpect(status().isBadRequest());
 
-        wireMock.stubFor(com.github.tomakehurst.wiremock.client.WireMock.get(urlEqualTo("/payments/" + paymentId))
+        // Currency mismatch
+        wireMock.stubFor(com.github.tomakehurst.wiremock.client.WireMock.get(urlEqualTo("/orders/" + orderId + "/payments"))
                 .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")
                         .withBody("""
-                                {"id":"%s","order_id":"%s","amount":150000,"currency":"USD","status":"captured","captured":true}
+                                [{"cf_payment_id":%s,"order_id":"%s","payment_amount":1500.00,"payment_currency":"USD","payment_status":"SUCCESS","is_captured":true}]
                                 """.formatted(paymentId, orderId))));
         mockMvc.perform(post("/api/v1/payments/verify")
                         .header("Authorization", "Bearer " + tokA)
@@ -358,15 +359,14 @@ class PaymentGatewayWireMockIntegrationTest {
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "bookingId", hold.getId(),
                                 "attemptId", attemptId,
-                                "gatewayOrderId", orderId,
-                                "gatewayPaymentId", paymentId,
-                                "gatewaySignature", validSig))))
+                                "gatewayOrderId", orderId))))
                 .andExpect(status().isBadRequest());
 
-        wireMock.stubFor(com.github.tomakehurst.wiremock.client.WireMock.get(urlEqualTo("/payments/" + paymentId))
+        // PENDING status does NOT confirm booking
+        wireMock.stubFor(com.github.tomakehurst.wiremock.client.WireMock.get(urlEqualTo("/orders/" + orderId + "/payments"))
                 .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")
                         .withBody("""
-                                {"id":"%s","order_id":"%s","amount":150000,"currency":"INR","status":"authorized","captured":false,"method":"card"}
+                                [{"cf_payment_id":%s,"order_id":"%s","payment_amount":1500.00,"payment_currency":"INR","payment_status":"PENDING","payment_group":"debit_card"}]
                                 """.formatted(paymentId, orderId))));
         mockMvc.perform(post("/api/v1/payments/verify")
                         .header("Authorization", "Bearer " + tokA)
@@ -374,17 +374,16 @@ class PaymentGatewayWireMockIntegrationTest {
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "bookingId", hold.getId(),
                                 "attemptId", attemptId,
-                                "gatewayOrderId", orderId,
-                                "gatewayPaymentId", paymentId,
-                                "gatewaySignature", validSig))))
+                                "gatewayOrderId", orderId))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.bookingStatus").value("PAYMENT_PENDING"))
-                .andExpect(jsonPath("$.latestAttempt.status").value("AUTHORIZED"));
+                .andExpect(jsonPath("$.latestAttempt.status").value("PENDING"));
 
-        wireMock.stubFor(com.github.tomakehurst.wiremock.client.WireMock.get(urlEqualTo("/payments/" + paymentId))
+        // SUCCESS status confirms booking and records payment
+        wireMock.stubFor(com.github.tomakehurst.wiremock.client.WireMock.get(urlEqualTo("/orders/" + orderId + "/payments"))
                 .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")
                         .withBody("""
-                                {"id":"%s","order_id":"%s","amount":150000,"currency":"INR","status":"captured","captured":true,"method":"card"}
+                                [{"cf_payment_id":%s,"order_id":"%s","payment_amount":1500.00,"payment_currency":"INR","payment_status":"SUCCESS","is_captured":true,"payment_group":"credit_card"}]
                                 """.formatted(paymentId, orderId))));
         mockMvc.perform(post("/api/v1/payments/verify")
                         .header("Authorization", "Bearer " + tokA)
@@ -392,22 +391,19 @@ class PaymentGatewayWireMockIntegrationTest {
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "bookingId", hold.getId(),
                                 "attemptId", attemptId,
-                                "gatewayOrderId", orderId,
-                                "gatewayPaymentId", paymentId,
-                                "gatewaySignature", validSig))))
+                                "gatewayOrderId", orderId))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.bookingStatus").value("CONFIRMED"))
                 .andExpect(jsonPath("$.paidPaise").value(150000));
 
+        // Duplicate verification is idempotent
         mockMvc.perform(post("/api/v1/payments/verify")
                         .header("Authorization", "Bearer " + tokA)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "bookingId", hold.getId(),
                                 "attemptId", attemptId,
-                                "gatewayOrderId", orderId,
-                                "gatewayPaymentId", paymentId,
-                                "gatewaySignature", validSig))))
+                                "gatewayOrderId", orderId))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.bookingStatus").value("CONFIRMED"));
 
@@ -417,13 +413,13 @@ class PaymentGatewayWireMockIntegrationTest {
     @Test
     void webhookInbox_signature_tampering_failureRecovery_dedup_andOutOfOrderProtection() throws Exception {
         BookingDetails hold = createHoldFor(customerA, 12);
-        String orderId = "order_wh_" + UUID.randomUUID().toString().substring(0, 8);
-        String paymentId = "pay_wh_" + UUID.randomUUID().toString().substring(0, 8);
+        String orderId = "cf_order_wh_" + UUID.randomUUID().toString().substring(0, 8);
+        String paymentId = "150430" + new Random().nextInt(1000, 9999);
 
         wireMock.stubFor(com.github.tomakehurst.wiremock.client.WireMock.post(urlEqualTo("/orders"))
                 .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")
                         .withBody("""
-                                {"id":"%s","amount":150000,"currency":"INR","status":"created"}
+                                {"order_id":"%s","payment_session_id":"session_wh_1","order_amount":1500.00,"order_currency":"INR","order_status":"ACTIVE"}
                                 """.formatted(orderId))));
 
         mockMvc.perform(post("/api/v1/payments/orders")
@@ -433,47 +429,64 @@ class PaymentGatewayWireMockIntegrationTest {
                         .content(objectMapper.writeValueAsString(Map.of("bookingId", hold.getId()))))
                 .andExpect(status().isCreated());
 
+        String timestamp = "1733050000000";
         String capturedBody = """
-                {"event":"payment.captured","payload":{"payment":{"entity":{"id":"%s","order_id":"%s","amount":150000,"currency":"INR","status":"captured","captured":true,"method":"upi","email":"pii@secret.test","contact":"+919999999999"}}}}
-                """.formatted(paymentId, orderId).trim();
-        String sig = HmacSignatureVerifier.computeHmacSha256Hex(capturedBody, WEBHOOK_SECRET);
+                {"type":"PAYMENT_SUCCESS_WEBHOOK","event_time":"2026-01-11T18:05:00+05:30","data":{"order":{"order_id":"%s","order_amount":1500.00,"order_currency":"INR"},"payment":{"cf_payment_id":%s,"payment_status":"SUCCESS","payment_amount":1500.00,"payment_currency":"INR","payment_group":"upi","payment_method":{"upi":{"upi_id":"pii@okhdfcbank"}}},"customer_details":{"customer_email":"pii@secret.test","customer_phone":"9999999999"}}}
+                """.formatted(orderId, paymentId).trim();
+        String sig = HmacSignatureVerifier.computeHmacSha256Base64(timestamp + capturedBody, SECRET_KEY);
 
-        mockMvc.perform(post("/api/v1/webhooks/razorpay")
-                        .header("X-Razorpay-Signature", "bad_sig")
+        // Bad signature rejected
+        mockMvc.perform(post("/api/v1/webhooks/cashfree")
+                        .header("x-webhook-signature", "bad_sig")
+                        .header("x-webhook-timestamp", timestamp)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(capturedBody))
                 .andExpect(status().isUnauthorized());
 
-        mockMvc.perform(post("/api/v1/webhooks/razorpay")
-                        .header("X-Razorpay-Signature", sig)
+        // Missing timestamp rejected
+        mockMvc.perform(post("/api/v1/webhooks/cashfree")
+                        .header("x-webhook-signature", sig)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(capturedBody))
+                .andExpect(status().isUnauthorized());
+
+        // Tampered raw body rejected
+        mockMvc.perform(post("/api/v1/webhooks/cashfree")
+                        .header("x-webhook-signature", sig)
+                        .header("x-webhook-timestamp", timestamp)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(capturedBody + " "))
                 .andExpect(status().isUnauthorized());
 
-        wireMock.stubFor(com.github.tomakehurst.wiremock.client.WireMock.get(urlEqualTo("/payments/" + paymentId))
+        // Gateway 503 during authoritative check -> webhook persisted as FAILED for retry
+        wireMock.stubFor(com.github.tomakehurst.wiremock.client.WireMock.get(urlEqualTo("/orders/" + orderId + "/payments"))
                 .willReturn(aResponse().withStatus(503).withBody("Gateway temporarily down")));
 
-        String eventId = "evt_" + UUID.randomUUID().toString().substring(0, 8);
-        mockMvc.perform(post("/api/v1/webhooks/razorpay")
-                        .header("X-Razorpay-Signature", sig)
-                        .header("X-Razorpay-Event-Id", eventId)
+        String eventId = "cf_idem_" + UUID.randomUUID().toString().substring(0, 8);
+        mockMvc.perform(post("/api/v1/webhooks/cashfree")
+                        .header("x-webhook-signature", sig)
+                        .header("x-webhook-timestamp", timestamp)
+                        .header("x-idempotency-key", eventId)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(capturedBody))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.accepted").value(true))
                 .andExpect(jsonPath("$.status").value("FAILED"));
 
-        WebhookEvent storedEvent = webhookEventRepository.findByGatewayNameAndDedupKey("RAZORPAY", "EVT:" + eventId).orElseThrow();
+        WebhookEvent storedEvent = webhookEventRepository.findByGatewayNameAndDedupKey("CASHFREE", "EVT:" + eventId).orElseThrow();
         assertThat(storedEvent.getStatus()).isEqualTo(WebhookEventStatus.FAILED);
-        assertThat(storedEvent.getSanitizedPayload()).doesNotContain("pii@secret.test").doesNotContain("+919999999999");
+        assertThat(storedEvent.getSanitizedPayload())
+                .doesNotContain("pii@secret.test")
+                .doesNotContain("9999999999")
+                .doesNotContain("pii@okhdfcbank");
 
         storedEvent.setNextRetryAt(Instant.now().minusSeconds(5));
         webhookEventRepository.save(storedEvent);
 
-        wireMock.stubFor(com.github.tomakehurst.wiremock.client.WireMock.get(urlEqualTo("/payments/" + paymentId))
+        wireMock.stubFor(com.github.tomakehurst.wiremock.client.WireMock.get(urlEqualTo("/orders/" + orderId + "/payments"))
                 .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")
                         .withBody("""
-                                {"id":"%s","order_id":"%s","amount":150000,"currency":"INR","status":"captured","captured":true,"method":"upi"}
+                                [{"cf_payment_id":%s,"order_id":"%s","payment_amount":1500.00,"payment_currency":"INR","payment_status":"SUCCESS","is_captured":true,"payment_group":"upi"}]
                                 """.formatted(paymentId, orderId))));
 
         recoveryScheduler.recoverPendingWork();
@@ -485,33 +498,37 @@ class PaymentGatewayWireMockIntegrationTest {
         assertThat(reservationRepository.findById(hold.getReservation().getId()).orElseThrow().getReservationStatus())
                 .isEqualTo(ReservationStatus.CONFIRMED);
 
-        mockMvc.perform(post("/api/v1/webhooks/razorpay")
-                        .header("X-Razorpay-Signature", sig)
-                        .header("X-Razorpay-Event-Id", eventId)
+        // Duplicate webhook ignored idempotently
+        mockMvc.perform(post("/api/v1/webhooks/cashfree")
+                        .header("x-webhook-signature", sig)
+                        .header("x-webhook-timestamp", timestamp)
+                        .header("x-idempotency-key", eventId)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(capturedBody))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.duplicate").value(true))
                 .andExpect(jsonPath("$.status").value("DUPLICATE_IGNORED"));
 
-        String staleAuthBody = """
-                {"event":"payment.authorized","payload":{"payment":{"entity":{"id":"%s","order_id":"%s","amount":150000,"currency":"INR","status":"authorized","captured":false}}}}
-                """.formatted(paymentId, orderId).trim();
-        String staleSig = HmacSignatureVerifier.computeHmacSha256Hex(staleAuthBody, WEBHOOK_SECRET);
-        wireMock.stubFor(com.github.tomakehurst.wiremock.client.WireMock.get(urlEqualTo("/payments/" + paymentId))
+        // Out-of-order stale FAILED webhook must not regress CAPTURED attempt
+        String staleFailBody = """
+                {"type":"PAYMENT_FAILED_WEBHOOK","data":{"order":{"order_id":"%s","order_amount":1500.00,"order_currency":"INR"},"payment":{"cf_payment_id":%s,"payment_status":"FAILED","payment_amount":1500.00,"payment_currency":"INR","payment_message":"Declined"}}}
+                """.formatted(orderId, paymentId).trim();
+        String staleSig = HmacSignatureVerifier.computeHmacSha256Base64(timestamp + staleFailBody, SECRET_KEY);
+        wireMock.stubFor(com.github.tomakehurst.wiremock.client.WireMock.get(urlEqualTo("/orders/" + orderId + "/payments"))
                 .willReturn(aResponse().withStatus(200).withHeader("Content-Type", "application/json")
                         .withBody("""
-                                {"id":"%s","order_id":"%s","amount":150000,"currency":"INR","status":"authorized","captured":false}
+                                [{"cf_payment_id":%s,"order_id":"%s","payment_amount":1500.00,"payment_currency":"INR","payment_status":"FAILED","payment_message":"Declined"}]
                                 """.formatted(paymentId, orderId))));
 
-        mockMvc.perform(post("/api/v1/webhooks/razorpay")
-                        .header("X-Razorpay-Signature", staleSig)
-                        .header("X-Razorpay-Event-Id", "evt_stale_" + UUID.randomUUID())
+        mockMvc.perform(post("/api/v1/webhooks/cashfree")
+                        .header("x-webhook-signature", staleSig)
+                        .header("x-webhook-timestamp", timestamp)
+                        .header("x-idempotency-key", "evt_stale_" + UUID.randomUUID())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(staleAuthBody))
+                        .content(staleFailBody))
                 .andExpect(status().isOk());
 
-        PaymentAttempt attemptAfter = attemptRepository.findByGatewayNameAndGatewayOrderId("RAZORPAY", orderId).orElseThrow();
+        PaymentAttempt attemptAfter = attemptRepository.findByGatewayNameAndGatewayOrderId("CASHFREE", orderId).orElseThrow();
         assertThat(attemptAfter.getStatus()).isEqualTo(PaymentAttemptStatus.CAPTURED);
     }
 
@@ -532,6 +549,23 @@ class PaymentGatewayWireMockIntegrationTest {
         assertThatThrownBy(incomplete::validateConfiguration)
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("incomplete");
+
+        assertThatThrownBy(() -> new JwtService("short", "grydfynd", 15, prodEnv))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("32 bytes");
+
+        JwtService placeholderProdJwt = new JwtService(
+                "grydfynd-local-dev-only-jwt-secret-change-me-32-bytes-minimum", "grydfynd", 15, prodEnv);
+        assertThatThrownBy(placeholderProdJwt::validateProductionSecret)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("placeholder");
+
+        AuthService prodAuth = new AuthService(
+                userRepository, tenantMembershipRepository, passwordEncoder,
+                jwtService, refreshTokenService, prodEnv);
+        assertThatThrownBy(prodAuth::validateCookieConfiguration)
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("COOKIE_SECURE");
     }
 
     private BookingDetails createHoldFor(User user, int startHourIst) {

@@ -611,6 +611,7 @@ public class RefundOrchestrationService {
                 refund.getId(),
                 refund.getRefundReference(),
                 refund.getGatewayProvider() != null ? refund.getGatewayProvider() : refund.getPaymentRecord().getGatewayName(),
+                refund.getPaymentRecord().getGatewayOrderId(),
                 gatewayPaymentId,
                 refund.getGatewayRefundId(),
                 refund.getAmountPaise(),
@@ -622,10 +623,18 @@ public class RefundOrchestrationService {
     }
 
     private GatewayRefundResult reconcileFromGateway(PaymentGateway gateway, ClaimedDispatch claim) {
-        if (claim.gatewayRefundId() != null && !claim.gatewayRefundId().isBlank()) {
-            return gateway.fetchRefund(claim.gatewayRefundId());
+        if ((claim.gatewayRefundId() != null && !claim.gatewayRefundId().isBlank())
+                || (!gateway.isSimulated() && claim.gatewayOrderId() != null && claim.refundReference() != null)) {
+            try {
+                return gateway.fetchRefund(claim.gatewayOrderId(), claim.gatewayRefundId(), claim.refundReference());
+            } catch (GatewayRejectedException notFoundOrMissing) {
+                if (claim.gatewayRefundId() == null) {
+                    return null;
+                }
+                throw notFoundOrMissing;
+            }
         }
-        List<GatewayRefundResult> existingList = gateway.fetchPaymentRefunds(claim.gatewayPaymentId());
+        List<GatewayRefundResult> existingList = gateway.fetchOrderRefunds(claim.gatewayOrderId(), claim.gatewayPaymentId());
         for (GatewayRefundResult candidate : existingList) {
             if (claim.refundReference().equals(candidate.refundReferenceNote())) {
                 return candidate;
@@ -641,6 +650,7 @@ public class RefundOrchestrationService {
         return gateway.createRefund(new GatewayRefundCommand(
                 claim.refundId(),
                 claim.refundReference(),
+                claim.gatewayOrderId(),
                 claim.gatewayPaymentId(),
                 claim.amountPaise(),
                 claim.currency(),
@@ -879,6 +889,7 @@ public class RefundOrchestrationService {
             UUID refundId,
             String refundReference,
             String gatewayProvider,
+            String gatewayOrderId,
             String gatewayPaymentId,
             String gatewayRefundId,
             int amountPaise,

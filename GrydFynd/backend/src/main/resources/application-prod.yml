@@ -1,0 +1,34 @@
+# ============================================================
+# GrydFynd Backend — Production Profile Configuration
+# ============================================================
+# Activated when SPRING_PROFILES_ACTIVE=prod
+# All credentials and secrets MUST be supplied via environment
+# variables. Never commit real secrets here.
+# ============================================================
+
+spring:
+  config:
+    activate:
+      on-profile: prod
+
+  jpa:
+    show-sql: false
+    properties:
+      hibernate:
+        format_sql: false
+
+management:
+  endpoint:
+    health:
+      show-details: when_authorized
+  info:
+    env:
+      enabled: false
+
+logging:
+  level:
+    root: INFO
+    com.grydfynd: INFO
+    org.springframework.web: WARN
+    org.hibernate.SQL: WARN
+    org.flywaydb: INFO

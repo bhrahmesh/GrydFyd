@@ -10,15 +10,18 @@ import com.grydfynd.common.exception.DuplicateResourceException;
 import com.grydfynd.common.exception.ResourceNotFoundException;
 import com.grydfynd.tenant.dto.TenantMembershipDto;
 import com.grydfynd.tenant.repository.TenantMembershipRepository;
+import jakarta.annotation.PostConstruct;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.env.Environment;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.DisabledException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -31,20 +34,44 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final RefreshTokenService refreshTokenService;
+    private final Environment environment;
 
     @Value("${grydfynd.security.cookie.secure:false}")
     private boolean cookieSecure;
+
+    @Value("${grydfynd.security.cookie.same-site:Lax}")
+    private String cookieSameSite;
 
     public AuthService(UserRepository userRepository,
                        TenantMembershipRepository tenantMembershipRepository,
                        PasswordEncoder passwordEncoder,
                        JwtService jwtService,
-                       RefreshTokenService refreshTokenService) {
+                       RefreshTokenService refreshTokenService,
+                       Environment environment) {
         this.userRepository = userRepository;
         this.tenantMembershipRepository = tenantMembershipRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
         this.refreshTokenService = refreshTokenService;
+        this.environment = environment;
+    }
+
+    @PostConstruct
+    public void validateCookieConfiguration() {
+        String normalized = cookieSameSite != null ? cookieSameSite.trim() : "Lax";
+        if (!normalized.equalsIgnoreCase("Lax")
+                && !normalized.equalsIgnoreCase("Strict")
+                && !normalized.equalsIgnoreCase("None")) {
+            throw new IllegalStateException("COOKIE_SAME_SITE must be one of Lax, Strict, or None.");
+        }
+        boolean prodProfile = Arrays.stream(environment.getActiveProfiles())
+                .anyMatch(p -> p.equalsIgnoreCase("prod") || p.equalsIgnoreCase("production"));
+        if ("None".equalsIgnoreCase(normalized) && !cookieSecure) {
+            throw new IllegalStateException("COOKIE_SAME_SITE=None requires COOKIE_SECURE=true.");
+        }
+        if (prodProfile && !cookieSecure) {
+            throw new IllegalStateException("COOKIE_SECURE must be true when production profile is active.");
+        }
     }
 
     @Transactional
@@ -168,7 +195,7 @@ public class AuthService {
         cookie.setSecure(cookieSecure);
         cookie.setPath("/api/v1/auth");
         cookie.setMaxAge(maxAgeSeconds);
-        cookie.setAttribute("SameSite", "Lax");
+        cookie.setAttribute("SameSite", normalizeSameSite(cookieSameSite));
         response.addCookie(cookie);
     }
 
@@ -178,7 +205,13 @@ public class AuthService {
         cookie.setSecure(cookieSecure);
         cookie.setPath("/api/v1/auth");
         cookie.setMaxAge(0);
-        cookie.setAttribute("SameSite", "Lax");
+        cookie.setAttribute("SameSite", normalizeSameSite(cookieSameSite));
         response.addCookie(cookie);
+    }
+
+    private static String normalizeSameSite(String value) {
+        if ("None".equalsIgnoreCase(value)) return "None";
+        if ("Strict".equalsIgnoreCase(value)) return "Strict";
+        return "Lax";
     }
 }

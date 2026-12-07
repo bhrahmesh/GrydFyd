@@ -15,7 +15,7 @@ public class WebhookEvent {
     private UUID id;
 
     @Column(name = "gateway_name", nullable = false, length = 30)
-    private String gatewayName = "RAZORPAY";
+    private String gatewayName = "CASHFREE";
 
     @Column(name = "provider_event_id", length = 150)
     private String providerEventId;

@@ -67,7 +67,7 @@ public class SecurityConfig {
                 // Public health and actuator
                 .requestMatchers("/api/v1/health").permitAll()
                 .requestMatchers("/actuator/**").permitAll()
-                // Public Razorpay webhook receiver (signature verified inside service)
+                // Public Cashfree webhook receiver (signature verified inside service)
                 .requestMatchers(HttpMethod.POST, "/api/v1/webhooks/**").permitAll()
                 // Public authentication endpoints
                 .requestMatchers("/api/v1/auth/register",

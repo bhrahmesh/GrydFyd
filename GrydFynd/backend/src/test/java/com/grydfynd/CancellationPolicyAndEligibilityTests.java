@@ -114,7 +114,7 @@ class CancellationPolicyAndEligibilityTests {
         // Snapshot was automatically persisted at hold acquisition
         assertThat(snapshotRepository.findByBookingId(booking.getId())).isPresent();
 
-        // Mixed payments: Cash 30000 paise (earlier) + Razorpay 70001 paise (more recent) = 100001 paise
+        // Mixed payments: Cash 30000 paise (earlier) + Cashfree 70001 paise (more recent) = 100001 paise
         PaymentRecord offline = new PaymentRecord();
         offline.setBooking(booking);
         offline.setTenant(tenant);
@@ -130,9 +130,9 @@ class CancellationPolicyAndEligibilityTests {
         gw.setTenant(tenant);
         gw.setAmountPaise(70001);
         gw.setCurrency("INR");
-        gw.setPaymentMethod(PaymentMethod.RAZORPAY);
+        gw.setPaymentMethod(PaymentMethod.CASHFREE);
         gw.setVerificationType(PaymentVerificationType.GATEWAY_VERIFIED);
-        gw.setGatewayName("RAZORPAY");
+        gw.setGatewayName("CASHFREE");
         gw.setGatewayPaymentId("pay_gw_" + UUID.randomUUID().toString().substring(0, 6));
         gw.setReceivedAt(Instant.now().minusSeconds(10));
         gw = paymentRecordRepository.save(gw);
@@ -186,8 +186,8 @@ class CancellationPolicyAndEligibilityTests {
                         offline.getId(), PaymentMethod.CASH, PaymentVerificationType.STAFF_RECORDED,
                         30000, 30000, 0, 30000, 0, offline.getReceivedAt(), null, null),
                 new RefundEligibilityService.PaymentAllocationLine(
-                        gw.getId(), PaymentMethod.RAZORPAY, PaymentVerificationType.GATEWAY_VERIFIED,
-                        70001, 70001, 0, 70001, 0, gw.getReceivedAt(), "RAZORPAY", "pay_1")
+                        gw.getId(), PaymentMethod.CASHFREE, PaymentVerificationType.GATEWAY_VERIFIED,
+                        70001, 70001, 0, 70001, 0, gw.getReceivedAt(), "CASHFREE", "pay_1")
         );
         var proportional = eligibilityService.allocateAmount(candidates, 50000, RefundAllocationStrategy.PROPORTIONAL);
         int propSum = proportional.stream().mapToInt(RefundEligibilityService.PaymentAllocationLine::allocatedRefundPaise).sum();

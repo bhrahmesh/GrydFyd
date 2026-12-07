@@ -335,7 +335,7 @@ class FinancialLedgerAndTriggerIntegrityTest {
         histOnline.setBooking(booking);
         histOnline.setTenant(tenantA);
         histOnline.setVerificationType(PaymentVerificationType.GATEWAY_VERIFIED);
-        histOnline.setPaymentMethod(PaymentMethod.RAZORPAY);
+        histOnline.setPaymentMethod(PaymentMethod.CASHFREE);
         histOnline.setPaymentRecordStatus(PaymentRecordStatus.RECORDED);
         histOnline.setAmountPaise(100000);
         histOnline.setCurrency("INR");

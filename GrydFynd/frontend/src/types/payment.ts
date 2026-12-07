@@ -1,6 +1,6 @@
 import type { BookingPaymentOutcome, BookingStatus } from './booking';
 
-export type PaymentGatewayMode = 'RAZORPAY' | 'SIMULATED_DEV' | 'DISABLED';
+export type PaymentGatewayMode = 'CASHFREE' | 'SIMULATED_DEV' | 'DISABLED';
 
 export type CancellationReasonCode =
   | 'CUSTOMER_REQUESTED'
@@ -52,6 +52,7 @@ export interface PaymentOrderResponse {
   gatewayName: string;
   simulated: boolean;
   gatewayOrderId: string;
+  paymentSessionId?: string | null;
   checkoutKey: string;
   amountPaise: number;
   currency: string;
@@ -67,8 +68,8 @@ export interface VerifyPaymentRequest {
   bookingId: string;
   attemptId?: string;
   gatewayOrderId: string;
-  gatewayPaymentId: string;
-  gatewaySignature: string;
+  gatewayPaymentId?: string;
+  gatewaySignature?: string;
 }
 
 export interface PaymentAttemptSummary {
@@ -78,6 +79,7 @@ export interface PaymentAttemptSummary {
   gatewayName: string;
   simulated: boolean;
   gatewayOrderId: string | null;
+  paymentSessionId?: string | null;
   gatewayPaymentId: string | null;
   amountPaise: number;
   currency: string;

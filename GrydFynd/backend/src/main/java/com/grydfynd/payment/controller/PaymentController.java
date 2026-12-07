@@ -58,7 +58,7 @@ public class PaymentController {
                 gw.publicCheckoutKey(),
                 gw.isSimulated()
                         ? "Development simulated gateway active (non-production test checkout)."
-                        : "Razorpay checkout active."
+                        : "Cashfree sandbox checkout active."
         ));
     }
 

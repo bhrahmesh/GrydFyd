@@ -11,16 +11,16 @@
 services:
 
   # ----------------------------------------------------------
-  # PostgreSQL 16 — Authoritative persistent data store
+  # PostgreSQL 16 + PostGIS — Authoritative persistent data store
   # ----------------------------------------------------------
   db:
-    image: postgres:16-alpine
+    image: postgis/postgis:16-3.4-alpine
     container_name: grydfynd_postgres
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${DB_NAME:-grydfynd}
       POSTGRES_USER: ${DB_USERNAME:-grydfynd_user}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-grydfynd_pass}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
     ports:
       - "${DB_PORT:-5432}:5432"
     volumes:

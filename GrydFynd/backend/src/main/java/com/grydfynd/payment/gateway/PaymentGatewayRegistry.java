@@ -10,27 +10,27 @@ import java.util.Optional;
 
 /**
  * Resolves the active online payment gateway cleanly without ever falling back to
- * simulated mode in production or silently fabricating Razorpay records.
+ * simulated mode in production or silently fabricating Cashfree records.
  */
 @Component
 public class PaymentGatewayRegistry {
 
     private final PaymentProperties properties;
-    private final RazorpayPaymentGateway razorpayGateway;
+    private final CashfreePaymentGateway cashfreeGateway;
     private final SimulatedPaymentGateway simulatedGateway;
 
     public PaymentGatewayRegistry(
             PaymentProperties properties,
-            RazorpayPaymentGateway razorpayGateway,
+            CashfreePaymentGateway cashfreeGateway,
             ObjectProvider<SimulatedPaymentGateway> simulatedGatewayProvider) {
         this.properties = properties;
-        this.razorpayGateway = razorpayGateway;
+        this.cashfreeGateway = cashfreeGateway;
         this.simulatedGateway = simulatedGatewayProvider.getIfAvailable();
     }
 
     public Optional<PaymentGateway> findActiveCheckoutGateway() {
-        if (properties.isGatewayEnabled() && razorpayGateway.isAvailable()) {
-            return Optional.of(razorpayGateway);
+        if (properties.isGatewayEnabled() && cashfreeGateway.isAvailable()) {
+            return Optional.of(cashfreeGateway);
         }
         if (properties.isSimulatedGatewayEnabled() && simulatedGateway != null && simulatedGateway.isAvailable()) {
             return Optional.of(simulatedGateway);
@@ -45,8 +45,8 @@ public class PaymentGatewayRegistry {
     }
 
     public Optional<PaymentGateway> findByName(String gatewayName) {
-        if (GatewayType.RAZORPAY.name().equalsIgnoreCase(gatewayName)) {
-            return Optional.of(razorpayGateway);
+        if (GatewayType.CASHFREE.name().equalsIgnoreCase(gatewayName)) {
+            return Optional.of(cashfreeGateway);
         }
         if (GatewayType.SIMULATED_DEV.name().equalsIgnoreCase(gatewayName)
                 && simulatedGateway != null
@@ -62,8 +62,8 @@ public class PaymentGatewayRegistry {
                         "Payment gateway '" + gatewayName + "' is unavailable."));
     }
 
-    public RazorpayPaymentGateway getRazorpayGateway() {
-        return razorpayGateway;
+    public CashfreePaymentGateway getCashfreeGateway() {
+        return cashfreeGateway;
     }
 
     public Optional<SimulatedPaymentGateway> getSimulatedGateway() {

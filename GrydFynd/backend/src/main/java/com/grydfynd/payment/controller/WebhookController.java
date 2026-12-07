@@ -16,16 +16,17 @@ public class WebhookController {
     }
 
     /**
-     * Authoritative Razorpay webhook endpoint.
-     * Verifies X-Razorpay-Signature against exact unmodified raw body bytes/UTF-8 string.
+     * Authoritative Cashfree webhook endpoint.
+     * Verifies x-webhook-signature using x-webhook-timestamp + exact unmodified raw request body.
      */
-    @PostMapping("/razorpay")
-    public ResponseEntity<WebhookReceiptResponse> receiveRazorpayWebhook(
+    @PostMapping("/cashfree")
+    public ResponseEntity<WebhookReceiptResponse> receiveCashfreeWebhook(
             @RequestBody String rawBody,
-            @RequestHeader(value = "X-Razorpay-Signature", required = false) String signature,
-            @RequestHeader(value = "X-Razorpay-Event-Id", required = false) String eventId) {
-        WebhookReceiptResponse response =
-                webhookProcessingService.receiveRazorpayWebhook(rawBody, signature, eventId);
+            @RequestHeader(value = "x-webhook-signature", required = false) String signature,
+            @RequestHeader(value = "x-webhook-timestamp", required = false) String timestamp,
+            @RequestHeader(value = "x-idempotency-key", required = false) String idempotencyKey) {
+        WebhookReceiptResponse response = webhookProcessingService.receiveCashfreeWebhook(
+                rawBody, signature, timestamp, idempotencyKey);
         return ResponseEntity.ok(response);
     }
 }
