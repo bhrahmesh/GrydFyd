@@ -22,7 +22,7 @@ services:
       POSTGRES_USER: ${DB_USERNAME:-grydfynd_user}
       POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
     ports:
-      - "${DB_PORT:-5432}:5432"
+     - "5433:5432"
     volumes:
       - grydfynd_pg_data:/var/lib/postgresql/data
     healthcheck:
