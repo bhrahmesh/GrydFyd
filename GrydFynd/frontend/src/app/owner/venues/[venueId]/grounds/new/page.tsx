@@ -10,6 +10,7 @@ import { fetchSports } from '@/lib/api/catalog';
 import { Sport, Venue, GroundType } from '@/types/venue';
 import Header from '@/components/ui/Header';
 import Footer from '@/components/ui/Footer';
+import { PageBreadcrumb } from '@/components/ui/PageBreadcrumb';
 
 function NewGroundContent() {
   const router = useRouter();
@@ -73,11 +74,18 @@ function NewGroundContent() {
     <div className="min-h-screen flex flex-col bg-gray-50">
       <Header />
       <main className="flex-grow max-w-2xl w-full mx-auto px-4 py-8">
+        <PageBreadcrumb
+          items={[
+            { label: 'Owner Portal', href: '/owner/dashboard' },
+            { label: 'Venues', href: '/owner/venues' },
+            { label: venue?.name || 'Venue', href: `/owner/venues/${venueId}` },
+            { label: 'Add Ground / Court' },
+          ]}
+          backHref={`/owner/venues/${venueId}`}
+          backLabel={`Back to ${venue?.name || 'Venue'}`}
+        />
         <div className="mb-6">
-          <Link href={`/owner/venues/${venueId}`} className="text-xs text-brand-600 hover:underline">
-            &larr; Back to {venue?.name || 'Venue'}
-          </Link>
-          <h1 className="text-2xl font-bold text-gray-900 mt-2">Add Ground / Court</h1>
+          <h1 className="text-2xl font-bold text-gray-900">Add Ground / Court</h1>
           <p className="text-xs text-gray-500">
             Define a pitch, court, or swimming pool for bookings under this venue.
           </p>

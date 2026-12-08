@@ -38,14 +38,12 @@ function activeToneClasses(tone: NavLinkItem['tone'], isActive: boolean): string
   }
 }
 
-/**
- * GrydFynd Structured SaaS Navigation Header
- */
 export default function Header() {
   const pathname = usePathname();
   const { user, isAuthenticated, logout } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [openDropdown, setOpenDropdown] = useState<'manage' | 'finance' | null>(null);
+  const [storedWorkspace, setStoredWorkspace] = useState<'player' | 'partner' | null>(null);
   const navRef = useRef<HTMLDivElement>(null);
 
   const isStrictOwner =
@@ -63,10 +61,15 @@ export default function Header() {
     user?.memberships?.some((m: TenantMembership) => m.role === 'GROUND_STAFF');
   const isAdmin = user?.globalRoles?.includes('PLATFORM_ADMIN');
 
-  // Close dropdown & mobile drawer on route change or outside click / Escape
+  const hasPartnerAccess = Boolean(isOwner || isStaff || isFinance || isAdmin);
+
   useEffect(() => {
     setOpenDropdown(null);
     setMobileMenuOpen(false);
+    if (typeof window !== 'undefined') {
+      const ws = sessionStorage.getItem('gf_workspace');
+      setStoredWorkspace(ws === 'partner' || ws === 'player' ? ws : null);
+    }
   }, [pathname]);
 
   useEffect(() => {
@@ -89,65 +92,129 @@ export default function Header() {
     };
   }, []);
 
-  const primaryLinks: NavLinkItem[] = [
-    { href: '/search', label: 'Find Venues', tone: 'green' },
-  ];
-  if (isAuthenticated) {
-    primaryLinks.push({ href: '/bookings', label: 'My Bookings', tone: 'default' });
-  }
-  if (isOwner) {
-    primaryLinks.push(
-      { href: '/owner/calendar', label: 'Calendar', tone: 'green' },
-      { href: '/staff/pos', label: 'POS Terminal', tone: 'amber' }
-    );
-  } else if (isStaff) {
-    primaryLinks.push(
-      { href: '/staff/pos', label: 'Staff POS', tone: 'amber' },
-      { href: '/staff/bookings', label: 'Bookings', tone: 'default' },
-      { href: '/staff/calendar', label: 'Calendar', tone: 'green' }
-    );
-  }
-  if (!isOwner && !isStaff && !isAdmin) {
-    primaryLinks.push({ href: '/owner/onboarding', label: 'For Turf Owners', tone: 'blue' });
-  }
+  const isPartnerRoute = Boolean(
+    pathname?.startsWith('/owner') ||
+      pathname?.startsWith('/staff') ||
+      pathname?.startsWith('/admin')
+  );
+  const isPlayerRoute = Boolean(
+    pathname === '/' ||
+      pathname?.startsWith('/search') ||
+      pathname?.startsWith('/venues') ||
+      pathname?.startsWith('/bookings') ||
+      pathname?.startsWith('/checkout')
+  );
 
+  // Onboarding is a transition screen for players becoming owners; show player nav unless already an owner
+  const inPartnerPortal =
+    hasPartnerAccess &&
+    (isPartnerRoute || (!isPlayerRoute && storedWorkspace === 'partner'));
+
+  const partnerHomeHref = isOwner
+    ? '/owner/dashboard'
+    : isStaff
+      ? '/staff/dashboard'
+      : isAdmin
+        ? '/admin/dashboard'
+        : '/owner/finance/summary';
+
+  const partnerPortalLabel = isOwner
+    ? 'Owner Portal'
+    : isStaff
+      ? 'Staff Terminal'
+      : isAdmin
+        ? 'Admin Portal'
+        : 'Finance Portal';
+
+  const activeRoleBadge = inPartnerPortal
+    ? isAdmin
+      ? 'Admin'
+      : isOwner
+        ? 'Turf Owner'
+        : isStaff
+          ? 'Staff'
+          : 'Finance'
+    : isAuthenticated
+      ? 'Player'
+      : null;
+
+  const primaryLinks: NavLinkItem[] = [];
   const manageLinks: NavLinkItem[] = [];
-  if (isOwner) {
-    manageLinks.push(
-      { href: '/owner/dashboard', label: 'Owner Dashboard', description: 'Tenant metrics & quick setup', tone: 'green' },
-      { href: '/owner/venues', label: 'Venues & Grounds', description: 'Configure pitches, hours & pricing', tone: 'green' },
-      { href: '/staff/dashboard', label: 'Operations Terminal', description: 'Daily bookings & cash intake', tone: 'amber' },
-      { href: '/owner/refunds', label: 'Refunds', description: 'Cancellation policies & payouts', tone: 'red' }
-    );
-  }
-  if (isAdmin) {
-    manageLinks.push({
-      href: '/admin/dashboard',
-      label: 'Platform Admin',
-      description: 'Global system & platform controls',
-      tone: 'blue',
-    });
-  }
-
   const financeLinks: NavLinkItem[] = [];
-  if (isStrictOwner || isFinance || isAdmin) {
-    financeLinks.push(
-      { href: '/owner/finance/summary', label: 'Finance Summary', description: 'Balances, accruals & commissions', tone: 'green' },
-      { href: '/owner/finance/settlements', label: 'Settlements', description: 'Batches & payout statements', tone: 'green' },
-      { href: '/owner/finance/documents', label: 'Documents & Receipts', description: 'PDF receipts & statements', tone: 'default' },
-      { href: '/admin/finance/trial-balance', label: 'Ledger & Trial Balance', description: 'Double-entry balance integrity', tone: 'blue' },
-      { href: '/admin/finance/ledger', label: 'General Ledger', description: 'Journal entries & postings', tone: 'blue' },
-      { href: '/admin/finance/reconciliation', label: 'Reconciliation', description: 'Gateway & compensation cases', tone: 'blue' },
-      { href: '/admin/finance/posting-review', label: 'Posting Queue', description: 'Pending events & backfill', tone: 'blue' }
-    );
-  }
-  if (isFinance && !isOwner) {
-    financeLinks.push({
-      href: '/owner/refunds',
-      label: 'Refunds',
-      description: 'Process & settle refunds',
-      tone: 'red',
-    });
+
+  if (!inPartnerPortal) {
+    // Pure Player Mode (clean, focused booking navigation)
+    primaryLinks.push({ href: '/search', label: 'Find Venues', tone: 'green' });
+    if (isAuthenticated) {
+      primaryLinks.push({ href: '/bookings', label: 'My Bookings', tone: 'default' });
+    }
+    if (!hasPartnerAccess) {
+      primaryLinks.push({
+        href: isAuthenticated ? '/owner/onboarding' : '/register?role=owner',
+        label: 'List Your Turf',
+        tone: 'blue',
+      });
+    }
+  } else {
+    // Partner / Staff / Admin Workspace
+    if (isOwner) {
+      primaryLinks.push(
+        { href: '/owner/dashboard', label: 'Dashboard', tone: 'green' },
+        { href: '/owner/venues', label: 'Venues', tone: 'green' },
+        { href: '/owner/calendar', label: 'Calendar', tone: 'green' },
+        { href: '/staff/pos', label: 'POS Terminal', tone: 'amber' }
+      );
+      manageLinks.push(
+        { href: '/owner/venues', label: 'Venues & Grounds', description: 'Configure pitches, hours & pricing', tone: 'green' },
+        { href: '/staff/dashboard', label: 'Operations Summary', description: 'Daily walk-in stats & terminal', tone: 'amber' },
+        { href: '/staff/bookings', label: 'Facility Bookings', description: 'Search bookings & collect balance', tone: 'amber' },
+        { href: '/owner/refunds', label: 'Refunds & Policy', description: 'Cancellation rules & payouts', tone: 'red' }
+      );
+    } else if (isStaff) {
+      primaryLinks.push(
+        { href: '/staff/dashboard', label: 'Staff Home', tone: 'amber' },
+        { href: '/staff/pos', label: 'POS Terminal', tone: 'amber' },
+        { href: '/staff/bookings', label: 'Bookings', tone: 'default' },
+        { href: '/staff/calendar', label: 'Calendar', tone: 'green' }
+      );
+    }
+
+    if (isAdmin) {
+      if (!isOwner && !isStaff) {
+        primaryLinks.push({ href: '/admin/dashboard', label: 'Admin Console', tone: 'blue' });
+      } else {
+        manageLinks.push({
+          href: '/admin/dashboard',
+          label: 'Platform Admin',
+          description: 'Global platform governance',
+          tone: 'blue',
+        });
+      }
+    }
+
+    if (isStrictOwner || isFinance || isAdmin) {
+      financeLinks.push(
+        { href: '/owner/finance/summary', label: 'Finance Summary', description: 'Balances, accruals & commissions', tone: 'green' },
+        { href: '/owner/finance/settlements', label: 'Settlements', description: 'Batches & payout statements', tone: 'green' },
+        { href: '/owner/finance/documents', label: 'Documents & Receipts', description: 'PDF receipts & statements', tone: 'default' }
+      );
+      if (isFinance || isAdmin) {
+        financeLinks.push(
+          { href: '/admin/finance/trial-balance', label: 'Ledger & Trial Balance', description: 'Double-entry balance integrity', tone: 'blue' },
+          { href: '/admin/finance/ledger', label: 'General Ledger', description: 'Journal entries & postings', tone: 'blue' },
+          { href: '/admin/finance/reconciliation', label: 'Reconciliation', description: 'Gateway & compensation cases', tone: 'blue' },
+          { href: '/admin/finance/posting-review', label: 'Posting Queue', description: 'Pending events & audit trail', tone: 'blue' }
+        );
+      }
+    }
+    if (isFinance && !isOwner) {
+      financeLinks.push({
+        href: '/owner/refunds',
+        label: 'Refunds',
+        description: 'Process & settle refunds',
+        tone: 'red',
+      });
+    }
   }
 
   const isRouteActive = (href: string) => {
@@ -158,6 +225,15 @@ export default function Header() {
   const manageActive = manageLinks.some((l) => isRouteActive(l.href));
   const financeActive = financeLinks.some((l) => isRouteActive(l.href));
 
+  const switchWorkspace = (target: 'player' | 'partner') => {
+    if (typeof window !== 'undefined') {
+      sessionStorage.setItem('gf_workspace', target);
+    }
+    setStoredWorkspace(target);
+    setOpenDropdown(null);
+    setMobileMenuOpen(false);
+  };
+
   return (
     <header
       ref={navRef}
@@ -166,7 +242,7 @@ export default function Header() {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-16 gap-4">
           {/* Left: Brand Logo */}
-          <Link href="/" className="flex items-center gap-2.5 flex-shrink-0 group">
+          <Link href={inPartnerPortal ? partnerHomeHref : '/'} className="flex items-center gap-2.5 flex-shrink-0 group">
             <div className="w-9 h-9 bg-gradient-to-br from-brand-500 to-brand-700 rounded-xl flex items-center justify-center shadow-sm shadow-brand-600/25 group-hover:scale-105 transition-transform duration-200">
               <span className="text-white font-bold text-base">G</span>
             </div>
@@ -175,7 +251,7 @@ export default function Header() {
             </span>
           </Link>
 
-          {/* Center: Clean Structured Desktop Navigation */}
+          {/* Center: Role-Scoped Desktop Navigation */}
           <nav className="hidden md:flex items-center gap-1 lg:gap-1.5" aria-label="Main navigation">
             {primaryLinks.map((item) => {
               const active = isRouteActive(item.href);
@@ -206,7 +282,7 @@ export default function Header() {
                       : 'text-slate-600 border-transparent hover:text-slate-900 hover:bg-slate-100/80'
                   }`}
                 >
-                  <span>Manage</span>
+                  <span>Operations</span>
                   <svg
                     className={`w-3.5 h-3.5 transition-transform duration-200 ${
                       openDropdown === 'manage' ? 'rotate-180' : ''
@@ -308,8 +384,28 @@ export default function Header() {
             )}
           </nav>
 
-          {/* Right: Auth CTA / Account Pill + Mobile Toggle */}
-          <div className="flex items-center gap-2 sm:gap-3 flex-shrink-0">
+          {/* Right: Workspace Switcher + Account + Auth CTA */}
+          <div className="flex items-center gap-2 sm:gap-2.5 flex-shrink-0">
+            {isAuthenticated && hasPartnerAccess && (
+              inPartnerPortal ? (
+                <Link
+                  href="/search"
+                  onClick={() => switchWorkspace('player')}
+                  className="hidden lg:inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 transition-colors"
+                >
+                  Player View
+                </Link>
+              ) : (
+                <Link
+                  href={partnerHomeHref}
+                  onClick={() => switchWorkspace('partner')}
+                  className="hidden sm:inline-flex items-center gap-1 rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 transition-colors"
+                >
+                  {partnerPortalLabel} &rarr;
+                </Link>
+              )
+            )}
+
             {isAuthenticated && user ? (
               <div className="flex items-center gap-2">
                 <Link
@@ -319,7 +415,18 @@ export default function Header() {
                   <span className="w-6 h-6 rounded-full bg-brand-100 text-brand-700 flex items-center justify-center font-bold text-xs">
                     {user.fullName ? user.fullName[0].toUpperCase() : 'U'}
                   </span>
-                  <span className="hidden sm:inline max-w-[130px] truncate">{user.fullName || user.email}</span>
+                  <span className="hidden sm:inline max-w-[115px] truncate">{user.fullName || user.email}</span>
+                  {activeRoleBadge && (
+                    <span
+                      className={`hidden sm:inline-block px-1.5 py-0.5 rounded-md text-[10px] font-bold ${
+                        inPartnerPortal
+                          ? 'bg-blue-100 text-blue-800'
+                          : 'bg-brand-100 text-brand-800'
+                      }`}
+                    >
+                      {activeRoleBadge}
+                    </span>
+                  )}
                 </Link>
                 <button
                   type="button"
@@ -364,9 +471,31 @@ export default function Header() {
             className="md:hidden animate-fade-in border-t border-slate-200/80 py-3 space-y-4 max-h-[75vh] overflow-y-auto"
             aria-label="Mobile navigation"
           >
+            {hasPartnerAccess && (
+              <div className="px-1">
+                {inPartnerPortal ? (
+                  <Link
+                    href="/search"
+                    onClick={() => switchWorkspace('player')}
+                    className="block text-center rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-700"
+                  >
+                    Switch to Player View
+                  </Link>
+                ) : (
+                  <Link
+                    href={partnerHomeHref}
+                    onClick={() => switchWorkspace('partner')}
+                    className="block text-center rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-semibold text-blue-700"
+                  >
+                    Switch to {partnerPortalLabel} &rarr;
+                  </Link>
+                )}
+              </div>
+            )}
+
             <div className="space-y-1">
               <div className="px-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                Explore
+                {inPartnerPortal ? 'Workspace' : 'Explore'}
               </div>
               {primaryLinks.map((item) => (
                 <Link
@@ -407,7 +536,7 @@ export default function Header() {
             {financeLinks.length > 0 && (
               <div className="space-y-1">
                 <div className="px-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                  Finance & Ledger
+                  Finance
                 </div>
                 {financeLinks.map((item) => (
                   <Link

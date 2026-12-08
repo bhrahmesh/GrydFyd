@@ -16,6 +16,7 @@ import { useAuthContext } from '@/providers/AuthProvider';
 import { AvailabilityGrid } from '@/components/availability/AvailabilityGrid';
 import { AvailabilityLegend } from '@/components/availability/AvailabilityLegend';
 import { DateSelector } from '@/components/availability/DateSelector';
+import { PageBreadcrumb } from '@/components/ui/PageBreadcrumb';
 
 function formatDateParam(d: Date): string {
   const year = d.getFullYear();
@@ -130,9 +131,9 @@ export default function VenueDetailPage() {
           <div className="text-center py-20">
             <span className="text-5xl">🏟️</span>
             <p className="mt-4 font-semibold text-slate-700">{error || 'Venue not found'}</p>
-            <button onClick={() => router.back()} className="mt-4 btn-secondary text-sm px-6 py-2">
-              ← Go Back
-            </button>
+            <Link href="/search" className="inline-block mt-4 btn-secondary text-sm px-6 py-2">
+              ← Back to Find Venues
+            </Link>
           </div>
         </main>
         <Footer />
@@ -145,13 +146,14 @@ export default function VenueDetailPage() {
       <Header />
       <main className="flex-1 max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 w-full animate-fade-up space-y-8">
         {/* Breadcrumb */}
-        <div className="flex items-center gap-2 text-xs text-slate-500">
-          <Link href="/search" className="hover:text-brand-600 font-medium">
-            ← Back to Find Venues
-          </Link>
-          <span>/</span>
-          <span className="text-slate-800 font-semibold truncate">{venue.venueName}</span>
-        </div>
+        <PageBreadcrumb
+          items={[
+            { label: 'Find Venues', href: '/search' },
+            { label: venue.venueName },
+          ]}
+          backHref="/search"
+          backLabel="Back to Find Venues"
+        />
 
         {/* Cover image */}
         <div className="relative h-72 rounded-2xl overflow-hidden bg-gradient-to-br from-brand-100 to-brand-200 mb-6 shadow-md border border-slate-200/70 group">

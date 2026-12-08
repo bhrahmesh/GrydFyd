@@ -6,13 +6,19 @@ import { setAccessToken } from '@/lib/api/client';
 import { loginApi, registerApi, refreshApi, logoutApi } from '@/lib/api/auth';
 import { getCurrentUserApi } from '@/lib/api/users';
 
+interface AuthResult {
+  success: boolean;
+  user?: UserSummary;
+  error?: string;
+}
+
 interface AuthContextType {
   user: UserSummary | null;
   accessToken: string | null;
   isLoading: boolean;
   isAuthenticated: boolean;
-  login: (email: string, password: string) => Promise<{ success: boolean; error?: string }>;
-  register: (fullName: string, email: string, password: string) => Promise<{ success: boolean; error?: string }>;
+  login: (email: string, password: string) => Promise<AuthResult>;
+  register: (fullName: string, email: string, password: string) => Promise<AuthResult>;
   logout: () => Promise<void>;
   refreshProfile: () => Promise<void>;
   refreshSession: () => Promise<string | null>;
@@ -97,7 +103,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  const login = useCallback(async (email: string, password: string) => {
+  const login = useCallback(async (email: string, password: string): Promise<AuthResult> => {
     setIsLoading(true);
     try {
       const res = await loginApi({ email, password });
@@ -105,7 +111,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setAccessToken(res.data.accessToken);
         setAccessTokenState(res.data.accessToken);
         setUser(res.data.user);
-        return { success: true };
+        return { success: true, user: res.data.user };
       } else {
         return { success: false, error: res.ok ? undefined : res.error };
       }
@@ -114,7 +120,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const register = useCallback(async (fullName: string, email: string, password: string) => {
+  const register = useCallback(async (fullName: string, email: string, password: string): Promise<AuthResult> => {
     setIsLoading(true);
     try {
       const res = await registerApi({ fullName, email, password });
@@ -124,6 +130,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setAccessToken(loginRes.data.accessToken);
           setAccessTokenState(loginRes.data.accessToken);
           setUser(loginRes.data.user);
+          return { success: true, user: loginRes.data.user };
         }
         return { success: true };
       } else {
@@ -144,6 +151,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setAccessToken(null);
       setAccessTokenState(null);
       setUser(null);
+      if (typeof window !== 'undefined') {
+        sessionStorage.removeItem('gf_workspace');
+      }
       setIsLoading(false);
     }
   }, []);

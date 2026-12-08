@@ -8,6 +8,7 @@ import { getTenantMembersApi, addStaffApi, revokeStaffApi } from '@/lib/api/tena
 import { TenantMember, TenantMembership, RoleType } from '@/types/auth';
 import Header from '@/components/ui/Header';
 import Footer from '@/components/ui/Footer';
+import { PageBreadcrumb } from '@/components/ui/PageBreadcrumb';
 
 function OwnerDashboardContent() {
   const { user } = useAuth();
@@ -88,17 +89,23 @@ function OwnerDashboardContent() {
     <div className="min-h-screen flex flex-col bg-gray-50">
       <Header />
       <main className="flex-grow max-w-6xl w-full mx-auto px-4 py-8">
+        <PageBreadcrumb
+          items={[
+            { label: 'Owner Portal', href: '/owner/dashboard' },
+            { label: 'Dashboard' },
+          ]}
+        />
         {/* Top Header & Tenant Selector */}
         <div className="flex flex-col md:flex-row md:items-center md:justify-between pb-6 border-b border-gray-200 gap-4">
           <div>
             <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-brand-100 text-brand-800">
-              Owner Management Suite
+              Turf Owner Portal
             </span>
             <h1 className="text-2xl font-bold text-gray-900 mt-1">
               {activeTenant ? activeTenant.businessName : 'Business Dashboard'}
             </h1>
-            <p className="text-xs text-gray-500 font-mono mt-0.5">
-              Tenant ID: {selectedTenantId || 'N/A'}
+            <p className="text-xs text-gray-500 mt-0.5">
+              Manage your venues, staff permissions, live schedule, and refunds
             </p>
           </div>
 
@@ -143,16 +150,15 @@ function OwnerDashboardContent() {
           </div>
         </div>
 
-        {/* Phase 3 Active Management Banner */}
         <div className="my-6 p-4 bg-brand-50 border border-brand-200 rounded-xl flex items-center justify-between">
           <div className="flex items-center gap-3">
             <span className="text-brand-700 text-xl font-bold">🏟️</span>
             <div>
               <h4 className="text-sm font-semibold text-brand-900">
-                Phase 3 Active: Venue, Ground & Pricing Management
+                Venue, Court &amp; Pricing Management
               </h4>
               <p className="text-xs text-brand-700">
-                Configure your physical venues, grounds/courts, weekly operating hours schedules, and integer-paise pricing rules.
+                Configure your sports facilities, courts or turfs, weekly operating hours, and hourly pricing rules.
               </p>
             </div>
           </div>

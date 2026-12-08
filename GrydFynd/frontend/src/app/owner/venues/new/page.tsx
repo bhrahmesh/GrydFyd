@@ -10,6 +10,7 @@ import { fetchAmenities } from '@/lib/api/catalog';
 import { Amenity } from '@/types/venue';
 import Header from '@/components/ui/Header';
 import Footer from '@/components/ui/Footer';
+import { PageBreadcrumb } from '@/components/ui/PageBreadcrumb';
 
 function NewVenueContent() {
   const router = useRouter();
@@ -88,11 +89,17 @@ function NewVenueContent() {
     <div className="min-h-screen flex flex-col bg-gray-50">
       <Header />
       <main className="flex-grow max-w-3xl w-full mx-auto px-4 py-8">
+        <PageBreadcrumb
+          items={[
+            { label: 'Owner Portal', href: '/owner/dashboard' },
+            { label: 'Venues', href: '/owner/venues' },
+            { label: 'Add New Venue' },
+          ]}
+          backHref="/owner/venues"
+          backLabel="Back to Venues"
+        />
         <div className="mb-6">
-          <Link href="/owner/venues" className="text-xs text-brand-600 hover:underline">
-            &larr; Back to Venues
-          </Link>
-          <h1 className="text-2xl font-bold text-gray-900 mt-2">Add New Sports Facility (Venue)</h1>
+          <h1 className="text-2xl font-bold text-gray-900">Add New Sports Facility (Venue)</h1>
           <p className="text-xs text-gray-500">
             A venue represents a physical sports center or turf park containing one or more grounds/courts.
           </p>

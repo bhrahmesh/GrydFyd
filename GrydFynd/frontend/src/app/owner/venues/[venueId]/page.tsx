@@ -9,6 +9,7 @@ import { fetchVenueGrounds } from '@/lib/api/grounds';
 import { Venue, Ground, OperatingHours, VenueStatus } from '@/types/venue';
 import Header from '@/components/ui/Header';
 import Footer from '@/components/ui/Footer';
+import { PageBreadcrumb } from '@/components/ui/PageBreadcrumb';
 
 const DAY_NAMES = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 
@@ -130,12 +131,18 @@ function VenueDetailContent() {
     <div className="min-h-screen flex flex-col bg-gray-50">
       <Header />
       <main className="flex-grow max-w-6xl w-full mx-auto px-4 py-8">
+        <PageBreadcrumb
+          items={[
+            { label: 'Owner Portal', href: '/owner/dashboard' },
+            { label: 'Venues', href: '/owner/venues' },
+            { label: venue.name },
+          ]}
+          backHref="/owner/venues"
+          backLabel="Back to Venues"
+        />
         <div className="mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
-            <Link href="/owner/venues" className="text-xs text-brand-600 hover:underline">
-              &larr; Back to Venues
-            </Link>
-            <div className="flex items-center gap-3 mt-1">
+            <div className="flex items-center gap-3">
               <h1 className="text-2xl font-bold text-gray-900">{venue.name}</h1>
               <span
                 className={`px-2.5 py-0.5 rounded text-xs font-bold uppercase tracking-wider ${

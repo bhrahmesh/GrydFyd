@@ -51,7 +51,7 @@ export default function Footer() {
             &copy; {new Date().getFullYear()} GrydFynd. Made in India.
           </p>
           <span className="text-xs text-slate-400">
-            Zero double bookings &middot; Authoritative real-time inventory
+            Zero double bookings &middot; Real-time slot availability
           </span>
         </div>
       </div>

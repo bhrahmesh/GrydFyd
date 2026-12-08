@@ -9,6 +9,7 @@ import { fetchAmenities } from '@/lib/api/catalog';
 import { Amenity, Venue } from '@/types/venue';
 import Header from '@/components/ui/Header';
 import Footer from '@/components/ui/Footer';
+import { PageBreadcrumb } from '@/components/ui/PageBreadcrumb';
 
 function EditVenueContent() {
   const router = useRouter();
@@ -122,11 +123,18 @@ function EditVenueContent() {
     <div className="min-h-screen flex flex-col bg-gray-50">
       <Header />
       <main className="flex-grow max-w-3xl w-full mx-auto px-4 py-8">
+        <PageBreadcrumb
+          items={[
+            { label: 'Owner Portal', href: '/owner/dashboard' },
+            { label: 'Venues', href: '/owner/venues' },
+            { label: venue.name || 'Venue', href: `/owner/venues/${venueId}` },
+            { label: 'Edit Details' },
+          ]}
+          backHref={`/owner/venues/${venueId}`}
+          backLabel="Back to Venue"
+        />
         <div className="mb-6">
-          <Link href={`/owner/venues/${venueId}`} className="text-xs text-brand-600 hover:underline">
-            &larr; Back to Venue
-          </Link>
-          <h1 className="text-2xl font-bold text-gray-900 mt-2">Edit Venue Details</h1>
+          <h1 className="text-2xl font-bold text-gray-900">Edit Venue Details</h1>
         </div>
 
         <div className="bg-white p-6 sm:p-8 rounded-xl border border-gray-200 shadow-sm">

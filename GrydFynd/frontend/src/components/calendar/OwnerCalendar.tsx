@@ -363,7 +363,7 @@ export function OwnerCalendar() {
 
           {isLoading && !calendar ? (
             <div className="bg-white rounded-xl border border-gray-200 p-16 text-center text-sm text-gray-500">
-              Loading authoritative calendar from PostgreSQL...
+              Loading venue schedule...
             </div>
           ) : calendar ? (
             <>

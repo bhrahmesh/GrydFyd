@@ -8,6 +8,7 @@ import { fetchGround, updateGroundStatus, fetchPricingRules, createPricingRule, 
 import { Ground, PricingRule, GroundStatus, PricingRuleType } from '@/types/venue';
 import Header from '@/components/ui/Header';
 import Footer from '@/components/ui/Footer';
+import { PageBreadcrumb } from '@/components/ui/PageBreadcrumb';
 
 function GroundDetailContent() {
   const params = useParams();
@@ -152,12 +153,19 @@ function GroundDetailContent() {
     <div className="min-h-screen flex flex-col bg-gray-50">
       <Header />
       <main className="flex-grow max-w-6xl w-full mx-auto px-4 py-8">
+        <PageBreadcrumb
+          items={[
+            { label: 'Owner Portal', href: '/owner/dashboard' },
+            { label: 'Venues', href: '/owner/venues' },
+            { label: ground.venueName, href: `/owner/venues/${ground.venueId}` },
+            { label: ground.name },
+          ]}
+          backHref={`/owner/venues/${ground.venueId}`}
+          backLabel={`Back to ${ground.venueName}`}
+        />
         <div className="mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
-            <Link href={`/owner/venues/${ground.venueId}`} className="text-xs text-brand-600 hover:underline">
-              &larr; Back to {ground.venueName}
-            </Link>
-            <div className="flex items-center gap-3 mt-1">
+            <div className="flex items-center gap-3">
               <h1 className="text-2xl font-bold text-gray-900">{ground.name}</h1>
               <span
                 className={`px-2.5 py-0.5 rounded text-xs font-bold uppercase tracking-wider ${

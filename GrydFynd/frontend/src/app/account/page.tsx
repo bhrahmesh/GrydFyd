@@ -8,6 +8,16 @@ import { updateProfileApi } from '@/lib/api/users';
 import { TenantMembership } from '@/types/auth';
 import Header from '@/components/ui/Header';
 import Footer from '@/components/ui/Footer';
+import { PageBreadcrumb } from '@/components/ui/PageBreadcrumb';
+
+const ROLE_LABELS: Record<string, string> = {
+  CUSTOMER: 'Player',
+  VENUE_OWNER: 'Turf Owner',
+  VENUE_MANAGER: 'Venue Manager',
+  GROUND_STAFF: 'Ground Staff',
+  FINANCE_MANAGER: 'Finance Manager',
+  PLATFORM_ADMIN: 'Platform Admin',
+};
 
 function AccountContent() {
   const { user, refreshProfile, logout } = useAuth();
@@ -43,6 +53,12 @@ function AccountContent() {
     <div className="min-h-screen flex flex-col bg-gray-50">
       <Header />
       <main className="flex-grow max-w-4xl w-full mx-auto px-4 py-8">
+        <PageBreadcrumb
+          items={[
+            { label: 'Home', href: '/' },
+            { label: 'My Account' },
+          ]}
+        />
         <div className="mb-6 flex items-center justify-between">
           <div>
             <h1 className="text-2xl font-bold text-gray-900">User Account & Profile</h1>
@@ -200,14 +216,14 @@ function AccountContent() {
                 </div>
 
                 <div>
-                  <span className="text-xs font-semibold text-gray-400 uppercase tracking-wider">Global Roles</span>
+                  <span className="text-xs font-semibold text-gray-400 uppercase tracking-wider">Account Roles</span>
                   <div className="flex flex-wrap gap-1.5 mt-1">
                     {user?.globalRoles?.map((role) => (
                       <span
                         key={role}
                         className="px-2.5 py-0.5 rounded-full text-xs font-medium bg-brand-50 text-brand-700 border border-brand-200"
                       >
-                        {role}
+                        {ROLE_LABELS[role] || role}
                       </span>
                     ))}
                   </div>
@@ -215,7 +231,7 @@ function AccountContent() {
 
                 <div>
                   <span className="text-xs font-semibold text-gray-400 uppercase tracking-wider">
-                    Tenant Memberships ({user?.memberships?.length || 0})
+                    Associated Facilities ({user?.memberships?.length || 0})
                   </span>
                   {user?.memberships && user.memberships.length > 0 ? (
                     <div className="mt-2 space-y-2">
@@ -226,10 +242,9 @@ function AccountContent() {
                         >
                           <div>
                             <p className="font-semibold text-gray-800">{m.businessName}</p>
-                            <span className="text-gray-400 font-mono text-[10px]">{m.tenantId}</span>
                           </div>
                           <span className="px-2 py-0.5 bg-brand-100 text-brand-800 rounded font-medium">
-                            {m.role}
+                            {ROLE_LABELS[m.role] || m.role}
                           </span>
                         </div>
                       ))}
@@ -243,7 +258,7 @@ function AccountContent() {
 
             <div className="mt-6 pt-4 border-t border-gray-100">
               <p className="text-xs text-gray-400">
-                GrydFynd Multi-Tenant RBAC enforces strict isolation between facilities.
+                Your permissions are scoped strictly to your bookings and assigned facilities.
               </p>
             </div>
           </div>

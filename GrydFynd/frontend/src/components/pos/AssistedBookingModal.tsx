@@ -507,7 +507,7 @@ export function AssistedBookingModal({
             <div className="rounded-lg border border-gray-200 bg-gray-50 p-3 space-y-2">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-semibold text-gray-700">
-                  Authoritative Price: {formatPaise(quote.totalPricePaise)}
+                  Total Price: {formatPaise(quote.totalPricePaise)}
                 </span>
                 <label className="inline-flex items-center gap-1.5 font-semibold text-gray-800 cursor-pointer">
                   <input

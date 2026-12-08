@@ -26,7 +26,7 @@ export default function OwnerCalendarPage() {
                 Unified Booking & Maintenance Calendar
               </h1>
               <p className="text-xs text-gray-500">
-                Calendar is King — live projection of authoritative PostgreSQL inventory across all grounds (auto-syncs every 30s).
+                Live schedule of bookings, active holds, and maintenance blocks across all your grounds (auto-syncs every 30s).
               </p>
             </div>
           </div>

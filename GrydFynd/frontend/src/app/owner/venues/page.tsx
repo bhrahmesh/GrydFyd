@@ -9,6 +9,7 @@ import { Venue } from '@/types/venue';
 import { TenantMembership } from '@/types/auth';
 import Header from '@/components/ui/Header';
 import Footer from '@/components/ui/Footer';
+import { PageBreadcrumb } from '@/components/ui/PageBreadcrumb';
 
 function VenuesContent() {
   const { user } = useAuth();
@@ -50,14 +51,17 @@ function VenuesContent() {
     <div className="min-h-screen flex flex-col bg-gray-50">
       <Header />
       <main className="flex-grow max-w-6xl w-full mx-auto px-4 py-8">
+        <PageBreadcrumb
+          items={[
+            { label: 'Owner Portal', href: '/owner/dashboard' },
+            { label: 'Venues & Facilities' },
+          ]}
+          backHref="/owner/dashboard"
+          backLabel="Owner Dashboard"
+        />
         <div className="flex flex-col md:flex-row md:items-center md:justify-between pb-6 border-b border-gray-200 gap-4">
           <div>
-            <div className="flex items-center gap-2">
-              <Link href="/owner/dashboard" className="text-xs text-brand-600 hover:underline">
-                &larr; Owner Dashboard
-              </Link>
-            </div>
-            <h1 className="text-2xl font-bold text-gray-900 mt-1">
+            <h1 className="text-2xl font-bold text-gray-900">
               Venues & Sports Facilities
             </h1>
             <p className="text-xs text-gray-500">

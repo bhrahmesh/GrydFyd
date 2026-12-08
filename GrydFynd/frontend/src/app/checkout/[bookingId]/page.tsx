@@ -20,6 +20,7 @@ import type { BookingResponse } from '@/types/booking';
 import type { BookingPaymentStatusResponse, PaymentOrderResponse } from '@/types/payment';
 import Header from '@/components/ui/Header';
 import Footer from '@/components/ui/Footer';
+import { PageBreadcrumb } from '@/components/ui/PageBreadcrumb';
 
 declare global {
   interface Window {
@@ -409,14 +410,17 @@ function CheckoutContent() {
         <Header />
         <main className="flex-1 py-8">
           <div className="mx-auto max-w-xl px-4 sm:px-6">
+            <PageBreadcrumb
+              items={[
+                { label: 'My Bookings', href: '/bookings' },
+                { label: booking?.bookingReference || 'Booking', href: `/bookings/${bookingId}` },
+                { label: 'Checkout' },
+              ]}
+              backHref="/bookings"
+              backLabel="Back to My Bookings"
+            />
             <div className="mb-6">
-              <button
-                onClick={() => router.push('/bookings')}
-                className="text-sm text-green-700 hover:underline"
-              >
-                ← My Bookings
-              </button>
-              <h1 className="mt-2 text-2xl font-extrabold text-gray-900">Checkout</h1>
+              <h1 className="text-2xl font-extrabold text-gray-900">Checkout</h1>
             </div>
 
             {isLoading ? (

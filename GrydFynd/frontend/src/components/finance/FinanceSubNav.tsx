@@ -15,25 +15,29 @@ export function FinanceSubNav() {
     user?.globalRoles?.includes('FINANCE_MANAGER') ||
     user?.memberships?.some((m: TenantMembership) => m.role === 'FINANCE_MANAGER');
 
-  const links = [
-    { href: '/owner/finance/summary', label: 'Owner Financial Summary' },
-    { href: '/owner/finance/settlements', label: 'Settlements & Accruals' },
-    { href: '/owner/finance/documents', label: 'Financial Documents' },
+  const ownerLinks = [
+    { href: '/owner/finance/summary', label: 'Financial Summary' },
+    { href: '/owner/finance/settlements', label: 'Settlements & Payouts' },
+    { href: '/owner/finance/documents', label: 'Receipts & Statements' },
+  ];
+
+  const adminLinks = [
     { href: '/admin/finance/ledger', label: 'General Ledger' },
-    { href: '/admin/finance/trial-balance', label: 'Trial Balance & Integrity' },
-    { href: '/admin/finance/posting-review', label: 'Posting Queue & Backfill' },
+    { href: '/admin/finance/trial-balance', label: 'Trial Balance' },
+    { href: '/admin/finance/posting-review', label: 'Posting Queue' },
     { href: '/admin/finance/reconciliation', label: 'Reconciliation Cases' },
   ];
+
+  const links = isFinanceOrAdmin ? [...ownerLinks, ...adminLinks] : ownerLinks;
 
   return (
     <div className="mb-6 space-y-3 animate-fade-up">
       <div className="rounded-xl border border-blue-200/80 bg-blue-50/70 px-4 py-2.5 text-xs text-blue-900 flex items-center justify-between flex-wrap gap-2">
         <span>
-          <strong>Financial Safeguards Active:</strong> Double-entry accounting is enabled. Statutory GST invoicing and
-          bank transfer / Cashfree payout execution remain <strong>DISABLED</strong> pending commercial activation.
+          <strong>Accounting &amp; Settlements:</strong> Payment accruals, platform fees, and downloadable PDF statements are tracked here.
         </span>
         {!isFinanceOrAdmin && (
-          <span className="font-semibold text-blue-800">Owner Read-Only View for Settlement Preparation</span>
+          <span className="font-semibold text-blue-800">Owner Financial View</span>
         )}
       </div>
       <div className="flex flex-wrap gap-2">

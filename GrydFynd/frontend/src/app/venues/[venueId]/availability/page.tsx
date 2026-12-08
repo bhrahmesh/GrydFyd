@@ -11,6 +11,7 @@ import Footer from '@/components/ui/Footer';
 import { AvailabilityGrid } from '@/components/availability/AvailabilityGrid';
 import { AvailabilityLegend } from '@/components/availability/AvailabilityLegend';
 import { DateSelector } from '@/components/availability/DateSelector';
+import { PageBreadcrumb } from '@/components/ui/PageBreadcrumb';
 
 function PublicVenueAvailabilityContent() {
   const params = useParams();
@@ -95,14 +96,15 @@ function PublicVenueAvailabilityContent() {
       <Header />
       <main className="flex-1 py-8 animate-fade-up">
         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-          <div className="mb-4">
-            <Link
-              href={`/venues/${venueId}`}
-              className="text-xs font-semibold text-brand-600 hover:underline"
-            >
-              ← Back to {venue ? venue.venueName : 'Venue Overview'}
-            </Link>
-          </div>
+          <PageBreadcrumb
+            items={[
+              { label: 'Find Venues', href: '/search' },
+              { label: venue ? venue.venueName : 'Venue Overview', href: `/venues/${venueId}` },
+              { label: 'Bookings & Availability' },
+            ]}
+            backHref={`/venues/${venueId}`}
+            backLabel={venue ? venue.venueName : 'Venue Overview'}
+          />
 
           <div className="mb-6">
             <h1 className="text-3xl font-extrabold text-slate-900">

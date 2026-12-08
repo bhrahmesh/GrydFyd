@@ -16,6 +16,7 @@ import type { BookingPaymentStatusResponse } from '@/types/payment';
 import { formatPaise } from '@/lib/calendar/timezone';
 import Header from '@/components/ui/Header';
 import Footer from '@/components/ui/Footer';
+import { PageBreadcrumb } from '@/components/ui/PageBreadcrumb';
 
 function BookingDetailContent() {
   const params = useParams();
@@ -71,14 +72,17 @@ function BookingDetailContent() {
         <Header />
         <main className="flex-1 py-8">
           <div className="mx-auto max-w-xl px-4 sm:px-6">
+            <PageBreadcrumb
+              items={[
+                { label: 'Find Venues', href: '/search' },
+                { label: 'My Bookings', href: '/bookings' },
+                { label: booking ? booking.bookingReference : 'Booking Detail' },
+              ]}
+              backHref="/bookings"
+              backLabel="Back to My Bookings"
+            />
             <div className="mb-6">
-              <button
-                onClick={() => router.push('/bookings')}
-                className="text-sm text-green-700 hover:underline"
-              >
-                ← My Bookings
-              </button>
-              <h1 className="mt-2 text-2xl font-extrabold text-gray-900">Booking Detail</h1>
+              <h1 className="text-2xl font-extrabold text-gray-900">Booking Detail</h1>
             </div>
 
             {isLoading ? (

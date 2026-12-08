@@ -380,7 +380,7 @@ export function PosWorkspace() {
                 Booking Confirmed ({createdReceipt.bookingReference})
               </p>
               <p className="text-xs text-emerald-800">
-                Reservation saved in authoritative calendar. Print acknowledgement or create another booking.
+                Booking saved on the live schedule. Print acknowledgement or create another booking.
               </p>
             </div>
             <button
@@ -548,7 +548,7 @@ export function PosWorkspace() {
             {/* Slots grid */}
             <div>
               <span className="block text-xs font-semibold text-gray-600 mb-2">
-                Authoritative Slots ({venueTimezone})
+                Available Slots ({venueTimezone})
               </span>
               {loadingSlots ? (
                 <p className="text-xs text-gray-400 py-8 text-center">Loading ground availability...</p>

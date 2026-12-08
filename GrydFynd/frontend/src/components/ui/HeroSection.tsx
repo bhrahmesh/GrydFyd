@@ -11,7 +11,7 @@ export default function HeroSection() {
           {/* Badge */}
           <div className="inline-flex items-center gap-2 bg-brand-50 text-brand-700 text-xs font-semibold px-3 py-1.5 rounded-full mb-6 border border-brand-200">
             <span className="w-1.5 h-1.5 bg-brand-500 rounded-full" />
-            Now in development — Phase 1
+            Instant Turf &amp; Court Booking across India
           </div>
 
           {/* Headline */}

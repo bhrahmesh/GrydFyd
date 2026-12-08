@@ -239,7 +239,7 @@ export default function MarketplaceHomepage() {
               {
                 icon: '📅',
                 title: 'Reserve Instantly',
-                desc: 'Lock your preferred time slot with authoritative inventory checks and zero double bookings.',
+                desc: 'Lock your preferred time slot with real-time availability checks and zero double bookings.',
                 badge: 'bg-blue-50 text-blue-700 border-blue-200/70',
               },
               {

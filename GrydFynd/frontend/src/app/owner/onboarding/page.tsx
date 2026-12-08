@@ -1,12 +1,14 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
 import { useAuth } from '@/hooks/useAuth';
 import { createTenantApi } from '@/lib/api/tenants';
 import Header from '@/components/ui/Header';
 import Footer from '@/components/ui/Footer';
+import { PageBreadcrumb } from '@/components/ui/PageBreadcrumb';
 
 function OnboardingContent() {
   const router = useRouter();
@@ -49,14 +51,22 @@ function OnboardingContent() {
   return (
     <div className="min-h-screen flex flex-col bg-gray-50">
       <Header />
-      <main className="flex-grow max-w-2xl w-full mx-auto px-4 py-12">
+      <main className="flex-grow max-w-2xl w-full mx-auto px-4 py-10">
+        <PageBreadcrumb
+          items={[
+            { label: 'Home', href: '/' },
+            { label: 'Register Sports Facility' },
+          ]}
+          backHref="/search"
+          backLabel="Back to Find Venues"
+        />
         <div className="text-center mb-8">
           <span className="px-3 py-1 rounded-full text-xs font-semibold bg-brand-100 text-brand-800">
-            Phase 2: Multi-Tenant Onboarding
+            Turf Partner Onboarding
           </span>
           <h1 className="text-3xl font-bold text-gray-900 mt-3">Register Your Turf Facility</h1>
           <p className="text-sm text-gray-600 mt-2">
-            Create an owner tenant account to manage grounds, staff POS, pricing, and the Unified Calendar.
+            Set up your business profile to add sports venues, configure pricing, and manage live bookings.
           </p>
         </div>
 
@@ -146,13 +156,12 @@ function OnboardingContent() {
             </div>
 
             <div className="pt-4 border-t border-gray-100 flex items-center justify-between">
-              <button
-                type="button"
-                onClick={() => router.back()}
+              <Link
+                href="/search"
                 className="px-4 py-2 text-sm font-medium text-gray-600 hover:text-gray-900"
               >
                 Cancel
-              </button>
+              </Link>
               <button
                 type="submit"
                 disabled={isSubmitting}
