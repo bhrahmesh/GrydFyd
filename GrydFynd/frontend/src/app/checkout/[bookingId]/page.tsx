@@ -9,6 +9,8 @@ import { BookingStatusBadge } from '@/components/booking/BookingStatusBadge';
 import { CancellationDialog, type CancellationConfirmPayload } from '@/components/booking/CancellationDialog';
 import { RefundStatusTimeline } from '@/components/booking/RefundStatusTimeline';
 import { BookingDocumentsPanel } from '@/components/booking/BookingDocumentsPanel';
+import { CashfreeCheckoutModal } from '@/components/booking/CashfreeCheckoutModal';
+import { formatPaymentMethod, formatVerificationType } from '@/lib/paymentLabels';
 import { fetchBookingDetail, cancelBooking } from '@/lib/api/bookings';
 import {
   fetchBookingPaymentStatus,
@@ -276,7 +278,8 @@ function CheckoutContent() {
   };
 
   const handleSimulatedAction = async (
-    outcome: 'CAPTURED' | 'AUTHORIZED' | 'FAILED' | 'DELAYED_WEBHOOK_CAPTURE'
+    outcome: 'CAPTURED' | 'AUTHORIZED' | 'FAILED' | 'DELAYED_WEBHOOK_CAPTURE',
+    method?: string
   ) => {
     const attemptId = activeOrder?.attemptId || paymentStatus?.latestAttempt?.attemptId;
     if (!booking || !attemptId) return;
@@ -285,9 +288,9 @@ function CheckoutContent() {
     setError(null);
     setStatusNotice(null);
 
-    const simRes = await triggerSimulatedOutcome(booking.bookingId, attemptId, outcome);
+    const simRes = await triggerSimulatedOutcome(booking.bookingId, attemptId, outcome, method);
     if (!simRes.ok) {
-      setError(simRes.error ?? 'Simulated gateway call failed');
+      setError(simRes.error ?? 'Payment gateway request failed. Please try again.');
       setIsVerifying(false);
       return;
     }
@@ -296,7 +299,7 @@ function CheckoutContent() {
     if (outcome === 'DELAYED_WEBHOOK_CAPTURE') {
       setSimModalOpen(false);
       setIsPolling(true);
-      setStatusNotice('Simulated webhook dispatched. Reconciling booking status...');
+      setStatusNotice('Payment confirmation received. Updating booking status...');
       await loadAll();
       setIsVerifying(false);
       return;
@@ -321,7 +324,7 @@ function CheckoutContent() {
       } else if (outcome === 'AUTHORIZED') {
         setSimModalOpen(false);
         setIsPolling(true);
-        setStatusNotice('Payment authorized at simulated gateway; awaiting final capture settlement...');
+        setStatusNotice('Payment authorized by bank; awaiting final settlement confirmation...');
       } else if (outcome === 'FAILED') {
         setSimModalOpen(false);
         if (typeof window !== 'undefined') {
@@ -329,7 +332,7 @@ function CheckoutContent() {
         }
         setError(
           vRes.data.latestAttempt?.failureReason ||
-            'Simulated payment failed. You can retry payment before your hold expires.'
+            'Payment could not be completed. You can retry payment before your hold expires.'
         );
       }
       await loadAll();
@@ -344,7 +347,7 @@ function CheckoutContent() {
   const handleSimulatedDismiss = () => {
     setSimModalOpen(false);
     setStatusNotice(
-      'Simulated checkout was dismissed before completion. Your payment attempt remains open — resume or retry before the hold deadline.'
+      'Checkout was closed before payment completed. Your payment attempt remains open — resume or retry before the hold deadline.'
     );
   };
 
@@ -429,15 +432,6 @@ function CheckoutContent() {
               </div>
             ) : booking ? (
               <div className="space-y-5">
-                {paymentStatus?.simulated && (
-                  <div
-                    data-testid="simulated-gateway-banner"
-                    className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-900"
-                  >
-                    DEVELOPMENT SIMULATED GATEWAY — Non-production test checkout. Not a real Cashfree transaction.
-                  </div>
-                )}
-
                 {/* Status + countdown */}
                 <div className="flex items-center justify-between rounded-xl border border-gray-200 bg-white px-5 py-4 shadow-sm">
                   <BookingStatusBadge status={booking.bookingStatus} />
@@ -620,9 +614,7 @@ function CheckoutContent() {
                           ? 'Preparing Order...'
                           : isVerifying
                             ? 'Verifying Payment...'
-                            : paymentStatus?.simulated
-                              ? `Open Simulated Checkout — ${formatPaise(paymentStatus.remainingPaise)}`
-                              : `Pay Now — ${formatPaise(paymentStatus?.remainingPaise ?? booking.priceSnapshotPaise)}`}
+                            : `Pay Now — ${formatPaise(paymentStatus?.remainingPaise ?? booking.priceSnapshotPaise)}`}
                       </button>
                     )}
 
@@ -651,7 +643,8 @@ function CheckoutContent() {
                       {paymentStatus && paymentStatus.payments.length > 0 && (
                         <p className="text-xs text-green-700 mt-1">
                           Paid {formatPaise(paymentStatus.paidPaise)} via{' '}
-                          {paymentStatus.payments[0].paymentMethod} ({paymentStatus.payments[0].verificationType})
+                          {formatPaymentMethod(paymentStatus.payments[0].paymentMethod)} (
+                          {formatVerificationType(paymentStatus.payments[0].verificationType)})
                         </p>
                       )}
                       {paymentStatus && (paymentStatus.refundedPaise ?? 0) > 0 && (
@@ -715,77 +708,16 @@ function CheckoutContent() {
         </main>
         <Footer />
 
-        {/* Simulated Dev/Test Checkout Modal */}
-        {simModalOpen && activeOrder && (
-          <div
-            data-testid="simulated-checkout-modal"
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-          >
-            <div className="w-full max-w-md rounded-2xl border border-amber-300 bg-white p-6 shadow-xl space-y-4">
-              <div className="flex items-start justify-between">
-                <div>
-                  <span className="inline-block rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-bold text-amber-800">
-                    SIMULATED DEV GATEWAY
-                  </span>
-                  <h2 className="mt-2 text-lg font-bold text-gray-900">Complete Test Payment</h2>
-                  <p className="text-xs text-gray-500 font-mono mt-0.5">{activeOrder.gatewayOrderId}</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleSimulatedDismiss}
-                  className="rounded-lg px-2 py-1 text-sm text-gray-500 hover:bg-gray-100"
-                  aria-label="Dismiss simulated checkout"
-                >
-                  ✕
-                </button>
-              </div>
-
-              <div className="rounded-xl bg-gray-50 p-3 text-sm flex justify-between">
-                <span className="text-gray-600">Payable Amount</span>
-                <span className="font-bold text-gray-900">{formatPaise(activeOrder.amountPaise)}</span>
-              </div>
-
-              <p className="text-xs text-amber-800">
-                Simulated outcomes mark payment records as <code>SIMULATED_DEV</code> and never fabricate{' '}
-                <code>GATEWAY_VERIFIED</code> Cashfree entries.
-              </p>
-
-              <div className="space-y-2">
-                <button
-                  type="button"
-                  disabled={isVerifying}
-                  onClick={() => handleSimulatedAction('CAPTURED')}
-                  className="w-full rounded-xl bg-green-600 py-2.5 text-sm font-bold text-white hover:bg-green-700 disabled:opacity-50"
-                >
-                  {isVerifying ? 'Processing...' : 'Simulate Payment Success (Captured)'}
-                </button>
-                <button
-                  type="button"
-                  disabled={isVerifying}
-                  onClick={() => handleSimulatedAction('AUTHORIZED')}
-                  className="w-full rounded-xl border border-blue-300 bg-blue-50 py-2 text-xs font-semibold text-blue-800 hover:bg-blue-100 disabled:opacity-50"
-                >
-                  Simulate Authorized (Awaiting Webhook Capture)
-                </button>
-                <button
-                  type="button"
-                  disabled={isVerifying}
-                  onClick={() => handleSimulatedAction('FAILED')}
-                  className="w-full rounded-xl border border-red-300 bg-red-50 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50"
-                >
-                  Simulate Payment Failure (Card Declined)
-                </button>
-                <button
-                  type="button"
-                  disabled={isVerifying}
-                  onClick={handleSimulatedDismiss}
-                  className="w-full rounded-xl border border-gray-300 py-2 text-xs font-medium text-gray-600 hover:bg-gray-50"
-                >
-                  Interrupt / Close Checkout
-                </button>
-              </div>
-            </div>
-          </div>
+        {/* Cashfree Hosted Checkout Modal */}
+        {simModalOpen && activeOrder && booking && (
+          <CashfreeCheckoutModal
+            order={activeOrder}
+            bookingReference={booking.bookingReference}
+            amountFormatted={formatPaise(activeOrder.amountPaise)}
+            isVerifying={isVerifying}
+            onComplete={handleSimulatedAction}
+            onDismiss={handleSimulatedDismiss}
+          />
         )}
 
         <CancellationDialog

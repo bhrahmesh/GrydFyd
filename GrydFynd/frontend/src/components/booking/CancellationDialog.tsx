@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { previewCustomerCancellation } from '@/lib/api/refunds';
 import type { CancellationPreviewResponse } from '@/types/payment';
 import { formatPaise } from '@/lib/calendar/timezone';
+import { formatPaymentMethod, formatVerificationType } from '@/lib/paymentLabels';
 
 export interface CancellationConfirmPayload {
   reason: string;
@@ -127,7 +128,7 @@ export function CancellationDialog({
                 {preview.allocations.map((a) => (
                   <div key={a.paymentRecordId} className="flex justify-between text-[11px] text-gray-700">
                     <span>
-                      {a.paymentMethod} ({a.verificationType})
+                      {formatPaymentMethod(a.paymentMethod)} ({formatVerificationType(a.verificationType)})
                     </span>
                     <span className="font-semibold">{formatPaise(a.allocatedRefundPaise)}</span>
                   </div>

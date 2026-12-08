@@ -3,6 +3,7 @@
 import React from 'react';
 import type { AssistedBookingResponse } from '@/types/pos';
 import { formatPaise, formatTimeInZone } from '@/lib/calendar/timezone';
+import { formatPaymentMethod, formatVerificationType } from '@/lib/paymentLabels';
 
 interface BookingReceiptProps {
   booking: AssistedBookingResponse;
@@ -122,8 +123,8 @@ export function BookingReceipt({ booking, onClose }: BookingReceiptProps) {
             {booking.payments.map((p) => (
               <div key={p.paymentId} className="px-3 py-2 flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <span className="font-semibold text-gray-900">{p.paymentMethod}</span>
-                  <span className="ml-2 text-gray-500">({p.verificationType})</span>
+                  <span className="font-semibold text-gray-900">{formatPaymentMethod(p.paymentMethod)}</span>
+                  <span className="ml-2 text-gray-500">({formatVerificationType(p.verificationType)})</span>
                   {p.externalTransactionRef && (
                     <span className="ml-2 font-mono text-gray-600">Ref: {p.externalTransactionRef}</span>
                   )}

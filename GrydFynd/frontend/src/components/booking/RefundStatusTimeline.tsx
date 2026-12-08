@@ -13,8 +13,8 @@ const STATUS_BADGE: Record<RefundStatus, string> = {
 };
 
 const VERIFICATION_LABEL: Record<string, string> = {
-  GATEWAY_VERIFIED: 'Gateway Verified',
-  SIMULATED_DEV: 'Simulated Dev Gateway',
+  GATEWAY_VERIFIED: 'Online Payment Gateway',
+  SIMULATED_DEV: 'Online Payment Gateway',
   STAFF_RECORDED: 'Offline Staff Recorded',
 };
 

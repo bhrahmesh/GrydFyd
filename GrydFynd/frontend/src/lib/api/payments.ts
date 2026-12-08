@@ -40,10 +40,11 @@ export async function fetchBookingPaymentStatus(
 export async function triggerSimulatedOutcome(
   bookingId: string,
   attemptId: string,
-  outcome: 'CAPTURED' | 'AUTHORIZED' | 'FAILED' | 'DELAYED_WEBHOOK_CAPTURE'
+  outcome: 'CAPTURED' | 'AUTHORIZED' | 'FAILED' | 'DELAYED_WEBHOOK_CAPTURE',
+  method?: string
 ): Promise<ApiResponse<SimulatedOutcomeResponse>> {
   return apiFetch<SimulatedOutcomeResponse>('/api/v1/payments/simulated/complete', {
     method: 'POST',
-    body: JSON.stringify({ bookingId, attemptId, outcome }),
+    body: JSON.stringify({ bookingId, attemptId, outcome, method }),
   });
 }

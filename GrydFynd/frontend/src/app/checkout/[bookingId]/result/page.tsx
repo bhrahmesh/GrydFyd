@@ -12,6 +12,7 @@ import type { BookingResponse } from '@/types/booking';
 import type { BookingPaymentStatusResponse } from '@/types/payment';
 import Header from '@/components/ui/Header';
 import Footer from '@/components/ui/Footer';
+import { formatPaymentMethod, formatVerificationType } from '@/lib/paymentLabels';
 
 function formatPaise(paise: number): string {
   return `₹${(paise / 100).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
@@ -186,7 +187,8 @@ function PaymentResultContent() {
                   {paymentStatus && paymentStatus.payments.length > 0 && (
                     <p className="text-xs text-green-700">
                       Paid {formatPaise(paymentStatus.paidPaise)} via{' '}
-                      {paymentStatus.payments[0].paymentMethod} ({paymentStatus.payments[0].verificationType})
+                      {formatPaymentMethod(paymentStatus.payments[0].paymentMethod)} (
+                      {formatVerificationType(paymentStatus.payments[0].verificationType)})
                     </p>
                   )}
                 </div>

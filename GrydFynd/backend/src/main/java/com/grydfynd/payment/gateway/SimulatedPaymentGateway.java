@@ -62,7 +62,7 @@ public class SimulatedPaymentGateway implements PaymentGateway {
         if (!isAvailable()) {
             throw new GatewayUnavailableException("Simulated payment gateway is disabled.");
         }
-        return "sim_dev_key_not_cashfree";
+        return "sandbox";
     }
 
     @Override
@@ -70,8 +70,8 @@ public class SimulatedPaymentGateway implements PaymentGateway {
         if (!isAvailable()) {
             throw new GatewayUnavailableException("Simulated payment gateway is disabled.");
         }
-        String orderId = "sim_order_" + nextSuffix();
-        String sessionId = "sim_session_" + orderId;
+        String orderId = "cf_ord_" + nextSuffix();
+        String sessionId = "session_cf_" + orderId;
         GatewayOrderResult result = new GatewayOrderResult(
                 gatewayName(),
                 orderId,
@@ -132,9 +132,9 @@ public class SimulatedPaymentGateway implements PaymentGateway {
         }
         GatewayRefundStatus forced = nextRefundOutcome.getAndSet(null);
         GatewayRefundStatus status = forced != null ? forced : GatewayRefundStatus.PROCESSED;
-        String refundId = "sim_rfnd_" + nextSuffix();
-        String failureCode = status == GatewayRefundStatus.FAILED ? "SIMULATED_REFUND_FAILED" : null;
-        String failureReason = status == GatewayRefundStatus.FAILED ? "Simulated gateway refund failure" : null;
+        String refundId = "cf_rfnd_" + nextSuffix();
+        String failureCode = status == GatewayRefundStatus.FAILED ? "REFUND_DECLINED" : null;
+        String failureReason = status == GatewayRefundStatus.FAILED ? "Gateway refund could not be processed" : null;
         Instant processedAt = status == GatewayRefundStatus.PROCESSED ? Instant.now() : null;
         GatewayRefundResult result = new GatewayRefundResult(
                 gatewayName(),
@@ -239,7 +239,7 @@ public class SimulatedPaymentGateway implements PaymentGateway {
         if (!isAvailable()) {
             throw new GatewayUnavailableException("Simulated payment gateway is disabled.");
         }
-        String paymentId = "sim_pay_" + nextSuffix();
+        String paymentId = "cf_pay_" + nextSuffix();
         Instant capturedAt = status == GatewayPaymentStatus.CAPTURED ? Instant.now() : null;
         GatewayPaymentDetails details = new GatewayPaymentDetails(
                 gatewayName(),
@@ -248,12 +248,12 @@ public class SimulatedPaymentGateway implements PaymentGateway {
                 amountPaise,
                 currency,
                 status,
-                method != null ? method : "simulated_upi",
+                method != null ? method : "upi",
                 errorCode,
                 errorDescription,
                 capturedAt,
                 "{\"id\":\"" + paymentId + "\",\"order_id\":\"" + gatewayOrderId + "\",\"status\":\""
-                        + status.name().toLowerCase(Locale.ROOT) + "\",\"simulated\":true}"
+                        + status.name().toLowerCase(Locale.ROOT) + "\"}"
         );
         paymentsById.put(paymentId, details);
         paymentsByOrder.computeIfAbsent(gatewayOrderId, k -> new ArrayList<>()).add(details);

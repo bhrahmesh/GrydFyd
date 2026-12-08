@@ -9,6 +9,7 @@ import Header from '@/components/ui/Header';
 import Footer from '@/components/ui/Footer';
 import { BookingReceipt } from '@/components/pos/BookingReceipt';
 import { RefundStatusTimeline } from '@/components/booking/RefundStatusTimeline';
+import { formatPaymentMethod, formatVerificationType } from '@/lib/paymentLabels';
 import {
   cancelPosBooking,
   fetchPosBookingDetail,
@@ -320,8 +321,8 @@ function StaffBookingDetailInner() {
                     >
                       <div>
                         <span className="font-semibold text-gray-900">{formatPaise(p.amountPaise)}</span> via{' '}
-                        <strong>{p.paymentMethod}</strong>{' '}
-                        <span className="text-gray-500">({p.verificationType})</span>
+                        <strong>{formatPaymentMethod(p.paymentMethod)}</strong>{' '}
+                        <span className="text-gray-500">({formatVerificationType(p.verificationType)})</span>
                       </div>
                       <div className="flex items-center gap-2">
                         {(!isGateway || isFinanceOrOwner) && (

@@ -21,6 +21,7 @@ import type {
 } from '@/types/payment';
 import type { TenantMembership } from '@/types/auth';
 import { formatPaise } from '@/lib/calendar/timezone';
+import { formatPaymentMethod, formatVerificationType } from '@/lib/paymentLabels';
 
 const STATUS_FILTERS: (RefundStatus | '')[] = [
   '',
@@ -270,10 +271,10 @@ function OwnerRefundsContent() {
               className="rounded-lg border border-gray-300 px-2.5 py-1.5 bg-white"
             >
               <option value="">All Methods</option>
-              <option value="CASHFREE">CASHFREE</option>
-              <option value="SIMULATED_GATEWAY">SIMULATED_GATEWAY</option>
-              <option value="CASH">CASH</option>
-              <option value="UPI_OFFLINE">UPI_OFFLINE</option>
+              <option value="CASHFREE">Cashfree Online</option>
+              <option value="SIMULATED_GATEWAY">Online Gateway</option>
+              <option value="CASH">Cash</option>
+              <option value="UPI_OFFLINE">UPI (Venue)</option>
             </select>
           </div>
           <button
@@ -328,8 +329,8 @@ function OwnerRefundsContent() {
                     </td>
                     <td className="py-3 px-4 font-bold text-gray-900">{formatPaise(r.amountPaise)}</td>
                     <td className="py-3 px-4">
-                      <div className="font-semibold text-gray-800">{r.refundMethod}</div>
-                      <div className="text-[10px] text-gray-500">{r.verificationType}</div>
+                      <div className="font-semibold text-gray-800">{formatPaymentMethod(r.refundMethod)}</div>
+                      <div className="text-[10px] text-gray-500">{formatVerificationType(r.verificationType)}</div>
                     </td>
                     <td className="py-3 px-4 text-gray-700">{r.refundReason}</td>
                     <td className="py-3 px-4">

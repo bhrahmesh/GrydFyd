@@ -10,6 +10,7 @@ import Footer from '@/components/ui/Footer';
 import { fetchTenantRefundDetail, reconcileRefund, retryFailedRefund } from '@/lib/api/refunds';
 import type { RefundDetailResponse } from '@/types/payment';
 import { formatPaise } from '@/lib/calendar/timezone';
+import { formatPaymentMethod, formatVerificationType } from '@/lib/paymentLabels';
 
 function RefundDetailInner() {
   const params = useParams();
@@ -142,7 +143,7 @@ function RefundDetailInner() {
               <div>
                 <p className="text-gray-500">Method / Verification</p>
                 <p className="font-semibold text-gray-900">
-                  {detail.refund.refundMethod} ({detail.refund.verificationType})
+                  {formatPaymentMethod(detail.refund.refundMethod)} ({formatVerificationType(detail.refund.verificationType)})
                 </p>
               </div>
               <div>

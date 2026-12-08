@@ -6,6 +6,7 @@ import { previewTenantCancellation } from '@/lib/api/refunds';
 import type { CalendarEventDetail } from '@/types/calendar';
 import type { CancellationPreviewResponse, CancellationReasonCode } from '@/types/payment';
 import { formatPaise } from '@/lib/calendar/timezone';
+import { formatPaymentMethod, formatVerificationType } from '@/lib/paymentLabels';
 
 interface OwnerCancellationDialogProps {
   tenantId: string;
@@ -135,7 +136,7 @@ export function OwnerCancellationDialog({
                 {preview.allocations.map((a) => (
                   <div key={a.paymentRecordId} className="flex justify-between">
                     <span>
-                      {a.paymentMethod} ({a.verificationType})
+                      {formatPaymentMethod(a.paymentMethod)} ({formatVerificationType(a.verificationType)})
                     </span>
                     <span className="font-medium">{formatPaise(a.allocatedRefundPaise)}</span>
                   </div>
