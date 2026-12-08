@@ -42,7 +42,7 @@ export default function Header() {
   const pathname = usePathname();
   const { user, isAuthenticated, logout } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [openDropdown, setOpenDropdown] = useState<'manage' | 'finance' | null>(null);
+  const [openDropdown, setOpenDropdown] = useState<'finance' | null>(null);
   const [storedWorkspace, setStoredWorkspace] = useState<'player' | 'partner' | null>(null);
   const navRef = useRef<HTMLDivElement>(null);
 
@@ -62,6 +62,7 @@ export default function Header() {
   const isAdmin = user?.globalRoles?.includes('PLATFORM_ADMIN');
 
   const hasPartnerAccess = Boolean(isOwner || isStaff || isFinance || isAdmin);
+  const isOnboardingRoute = pathname === '/owner/onboarding';
 
   useEffect(() => {
     setOpenDropdown(null);
@@ -93,9 +94,10 @@ export default function Header() {
   }, []);
 
   const isPartnerRoute = Boolean(
-    pathname?.startsWith('/owner') ||
-      pathname?.startsWith('/staff') ||
-      pathname?.startsWith('/admin')
+    !isOnboardingRoute &&
+      (pathname?.startsWith('/owner') ||
+        pathname?.startsWith('/staff') ||
+        pathname?.startsWith('/admin'))
   );
   const isPlayerRoute = Boolean(
     pathname === '/' ||
@@ -105,10 +107,9 @@ export default function Header() {
       pathname?.startsWith('/checkout')
   );
 
-  // Onboarding is a transition screen for players becoming owners; show player nav unless already an owner
   const inPartnerPortal =
     hasPartnerAccess &&
-    (isPartnerRoute || (!isPlayerRoute && storedWorkspace === 'partner'));
+    (isPartnerRoute || (!isPlayerRoute && !isOnboardingRoute && storedWorkspace === 'partner'));
 
   const partnerHomeHref = isOwner
     ? '/owner/dashboard'
@@ -126,84 +127,70 @@ export default function Header() {
         ? 'Admin Portal'
         : 'Finance Portal';
 
-  const activeRoleBadge = inPartnerPortal
-    ? isAdmin
-      ? 'Admin'
-      : isOwner
-        ? 'Turf Owner'
-        : isStaff
-          ? 'Staff'
-          : 'Finance'
-    : isAuthenticated
-      ? 'Player'
-      : null;
+  const activeRoleBadge = isOnboardingRoute
+    ? 'Turf Partner Setup'
+    : inPartnerPortal
+      ? isAdmin
+        ? 'Admin'
+        : isOwner
+          ? 'Turf Owner'
+          : isStaff
+            ? 'Staff'
+            : 'Finance'
+      : isAuthenticated
+        ? 'Player'
+        : null;
 
   const primaryLinks: NavLinkItem[] = [];
-  const manageLinks: NavLinkItem[] = [];
   const financeLinks: NavLinkItem[] = [];
 
-  if (!inPartnerPortal) {
-    // Pure Player Mode (clean, focused booking navigation)
+  if (isOnboardingRoute) {
+    // Clean setup mode: no player or owner sub-route clutter while registering facility
+    if (isOwner) {
+      primaryLinks.push({ href: '/owner/dashboard', label: 'Owner Dashboard', tone: 'green' });
+    }
+  } else if (!inPartnerPortal) {
+    // Strict Player View: only venue search and player bookings
     primaryLinks.push({ href: '/search', label: 'Find Venues', tone: 'green' });
     if (isAuthenticated) {
       primaryLinks.push({ href: '/bookings', label: 'My Bookings', tone: 'default' });
     }
-    if (!hasPartnerAccess) {
-      primaryLinks.push({
-        href: isAuthenticated ? '/owner/onboarding' : '/register?role=owner',
-        label: 'List Your Turf',
-        tone: 'blue',
-      });
-    }
   } else {
-    // Partner / Staff / Admin Workspace
+    // Dedicated Owner / Staff / Admin Workspace
     if (isOwner) {
       primaryLinks.push(
         { href: '/owner/dashboard', label: 'Dashboard', tone: 'green' },
-        { href: '/owner/venues', label: 'Venues', tone: 'green' },
+        { href: '/owner/venues', label: 'Venues & Courts', tone: 'green' },
         { href: '/owner/calendar', label: 'Calendar', tone: 'green' },
-        { href: '/staff/pos', label: 'POS Terminal', tone: 'amber' }
-      );
-      manageLinks.push(
-        { href: '/owner/venues', label: 'Venues & Grounds', description: 'Configure pitches, hours & pricing', tone: 'green' },
-        { href: '/staff/dashboard', label: 'Operations Summary', description: 'Daily walk-in stats & terminal', tone: 'amber' },
-        { href: '/staff/bookings', label: 'Facility Bookings', description: 'Search bookings & collect balance', tone: 'amber' },
-        { href: '/owner/refunds', label: 'Refunds & Policy', description: 'Cancellation rules & payouts', tone: 'red' }
+        { href: '/staff/pos', label: 'Walk-in POS', tone: 'amber' },
+        { href: '/staff/bookings', label: 'Bookings', tone: 'default' },
+        { href: '/owner/refunds', label: 'Refunds', tone: 'red' }
       );
     } else if (isStaff) {
       primaryLinks.push(
         { href: '/staff/dashboard', label: 'Staff Home', tone: 'amber' },
-        { href: '/staff/pos', label: 'POS Terminal', tone: 'amber' },
+        { href: '/staff/pos', label: 'Walk-in POS', tone: 'amber' },
         { href: '/staff/bookings', label: 'Bookings', tone: 'default' },
         { href: '/staff/calendar', label: 'Calendar', tone: 'green' }
       );
     }
 
     if (isAdmin) {
-      if (!isOwner && !isStaff) {
-        primaryLinks.push({ href: '/admin/dashboard', label: 'Admin Console', tone: 'blue' });
-      } else {
-        manageLinks.push({
-          href: '/admin/dashboard',
-          label: 'Platform Admin',
-          description: 'Global platform governance',
-          tone: 'blue',
-        });
-      }
+      primaryLinks.push({ href: '/admin/dashboard', label: 'Admin Console', tone: 'blue' });
     }
 
     if (isStrictOwner || isFinance || isAdmin) {
       financeLinks.push(
-        { href: '/owner/finance/summary', label: 'Finance Summary', description: 'Balances, accruals & commissions', tone: 'green' },
-        { href: '/owner/finance/settlements', label: 'Settlements', description: 'Batches & payout statements', tone: 'green' },
-        { href: '/owner/finance/documents', label: 'Documents & Receipts', description: 'PDF receipts & statements', tone: 'default' }
+        { href: '/owner/finance/summary', label: 'Finance Summary', description: 'Balances, revenue & payouts', tone: 'green' },
+        { href: '/owner/finance/settlements', label: 'Settlements', description: 'Payout batches & history', tone: 'green' },
+        { href: '/owner/finance/documents', label: 'Statements & Receipts', description: 'Downloadable PDF documents', tone: 'default' }
       );
       if (isFinance || isAdmin) {
         financeLinks.push(
-          { href: '/admin/finance/trial-balance', label: 'Ledger & Trial Balance', description: 'Double-entry balance integrity', tone: 'blue' },
+          { href: '/admin/finance/trial-balance', label: 'Trial Balance', description: 'Ledger balance verification', tone: 'blue' },
           { href: '/admin/finance/ledger', label: 'General Ledger', description: 'Journal entries & postings', tone: 'blue' },
-          { href: '/admin/finance/reconciliation', label: 'Reconciliation', description: 'Gateway & compensation cases', tone: 'blue' },
-          { href: '/admin/finance/posting-review', label: 'Posting Queue', description: 'Pending events & audit trail', tone: 'blue' }
+          { href: '/admin/finance/reconciliation', label: 'Reconciliation', description: 'Gateway & refund cases', tone: 'blue' },
+          { href: '/admin/finance/posting-review', label: 'Posting Queue', description: 'Pending ledger events', tone: 'blue' }
         );
       }
     }
@@ -222,7 +209,6 @@ export default function Header() {
     return pathname === href || pathname?.startsWith(href + '/');
   };
 
-  const manageActive = manageLinks.some((l) => isRouteActive(l.href));
   const financeActive = financeLinks.some((l) => isRouteActive(l.href));
 
   const switchWorkspace = (target: 'player' | 'partner') => {
@@ -268,63 +254,6 @@ export default function Header() {
                 </Link>
               );
             })}
-
-            {manageLinks.length > 0 && (
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => setOpenDropdown((prev) => (prev === 'manage' ? null : 'manage'))}
-                  aria-expanded={openDropdown === 'manage'}
-                  aria-haspopup="menu"
-                  className={`inline-flex items-center gap-1 whitespace-nowrap px-3 py-2 rounded-lg text-sm font-medium border transition-all duration-150 ${
-                    manageActive || openDropdown === 'manage'
-                      ? 'bg-brand-50 text-brand-700 border-brand-200/80'
-                      : 'text-slate-600 border-transparent hover:text-slate-900 hover:bg-slate-100/80'
-                  }`}
-                >
-                  <span>Operations</span>
-                  <svg
-                    className={`w-3.5 h-3.5 transition-transform duration-200 ${
-                      openDropdown === 'manage' ? 'rotate-180' : ''
-                    }`}
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                  >
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                  </svg>
-                </button>
-
-                {openDropdown === 'manage' && (
-                  <div
-                    role="menu"
-                    className="animate-fade-in absolute left-0 mt-2 w-64 rounded-2xl bg-white border border-slate-200/90 shadow-xl shadow-slate-900/10 p-2 z-50"
-                  >
-                    {manageLinks.map((item) => {
-                      const active = isRouteActive(item.href);
-                      return (
-                        <Link
-                          key={item.href}
-                          href={item.href}
-                          role="menuitem"
-                          onClick={() => setOpenDropdown(null)}
-                          className={`block rounded-xl px-3 py-2.5 transition-colors ${
-                            active
-                              ? 'bg-brand-50 text-brand-800'
-                              : 'text-slate-700 hover:bg-slate-50 hover:text-slate-900'
-                          }`}
-                        >
-                          <div className="text-sm font-semibold">{item.label}</div>
-                          {item.description && (
-                            <div className="text-xs text-slate-500 mt-0.5">{item.description}</div>
-                          )}
-                        </Link>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            )}
 
             {financeLinks.length > 0 && (
               <div className="relative">
@@ -386,7 +315,7 @@ export default function Header() {
 
           {/* Right: Workspace Switcher + Account + Auth CTA */}
           <div className="flex items-center gap-2 sm:gap-2.5 flex-shrink-0">
-            {isAuthenticated && hasPartnerAccess && (
+            {isAuthenticated && hasPartnerAccess && !isOnboardingRoute && (
               inPartnerPortal ? (
                 <Link
                   href="/search"
@@ -419,7 +348,7 @@ export default function Header() {
                   {activeRoleBadge && (
                     <span
                       className={`hidden sm:inline-block px-1.5 py-0.5 rounded-md text-[10px] font-bold ${
-                        inPartnerPortal
+                        inPartnerPortal || isOnboardingRoute
                           ? 'bg-blue-100 text-blue-800'
                           : 'bg-brand-100 text-brand-800'
                       }`}
@@ -471,7 +400,7 @@ export default function Header() {
             className="md:hidden animate-fade-in border-t border-slate-200/80 py-3 space-y-4 max-h-[75vh] overflow-y-auto"
             aria-label="Mobile navigation"
           >
-            {hasPartnerAccess && (
+            {hasPartnerAccess && !isOnboardingRoute && (
               <div className="px-1">
                 {inPartnerPortal ? (
                   <Link
@@ -493,31 +422,12 @@ export default function Header() {
               </div>
             )}
 
-            <div className="space-y-1">
-              <div className="px-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                {inPartnerPortal ? 'Workspace' : 'Explore'}
-              </div>
-              {primaryLinks.map((item) => (
-                <Link
-                  key={`mobile-${item.href}`}
-                  href={item.href}
-                  onClick={() => setMobileMenuOpen(false)}
-                  className={`block px-3 py-2 rounded-xl text-sm font-medium border ${activeToneClasses(
-                    item.tone,
-                    isRouteActive(item.href)
-                  )}`}
-                >
-                  {item.label}
-                </Link>
-              ))}
-            </div>
-
-            {manageLinks.length > 0 && (
+            {primaryLinks.length > 0 && (
               <div className="space-y-1">
                 <div className="px-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                  Operations
+                  {inPartnerPortal ? 'Owner Workspace' : 'Explore'}
                 </div>
-                {manageLinks.map((item) => (
+                {primaryLinks.map((item) => (
                   <Link
                     key={`mobile-${item.href}`}
                     href={item.href}

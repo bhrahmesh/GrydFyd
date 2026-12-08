@@ -54,11 +54,9 @@ function OnboardingContent() {
       <main className="flex-grow max-w-2xl w-full mx-auto px-4 py-10">
         <PageBreadcrumb
           items={[
-            { label: 'Home', href: '/' },
-            { label: 'Register Sports Facility' },
+            { label: 'Turf Partner Setup' },
+            { label: 'Register Facility' },
           ]}
-          backHref="/search"
-          backLabel="Back to Find Venues"
         />
         <div className="text-center mb-8">
           <span className="px-3 py-1 rounded-full text-xs font-semibold bg-brand-100 text-brand-800">
@@ -157,7 +155,7 @@ function OnboardingContent() {
 
             <div className="pt-4 border-t border-gray-100 flex items-center justify-between">
               <Link
-                href="/search"
+                href="/"
                 className="px-4 py-2 text-sm font-medium text-gray-600 hover:text-gray-900"
               >
                 Cancel

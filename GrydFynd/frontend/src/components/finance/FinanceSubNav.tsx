@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
 import type { TenantMembership } from '@/types/auth';
+import { PageBreadcrumb } from '@/components/ui/PageBreadcrumb';
 
 export function FinanceSubNav() {
   const pathname = usePathname();
@@ -32,6 +33,14 @@ export function FinanceSubNav() {
 
   return (
     <div className="mb-6 space-y-3 animate-fade-up">
+      <PageBreadcrumb
+        items={[
+          { label: 'Owner Portal', href: '/owner/dashboard' },
+          { label: 'Finance & Payouts' },
+        ]}
+        backHref="/owner/dashboard"
+        backLabel="Back to Owner Dashboard"
+      />
       <div className="rounded-xl border border-blue-200/80 bg-blue-50/70 px-4 py-2.5 text-xs text-blue-900 flex items-center justify-between flex-wrap gap-2">
         <span>
           <strong>Accounting &amp; Settlements:</strong> Payment accruals, platform fees, and downloadable PDF statements are tracked here.

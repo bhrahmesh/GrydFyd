@@ -6,6 +6,14 @@ import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
 import { useAuth } from '@/hooks/useAuth';
 import Header from '@/components/ui/Header';
 import Footer from '@/components/ui/Footer';
+import { PageBreadcrumb } from '@/components/ui/PageBreadcrumb';
+
+const ROLE_LABELS: Record<string, string> = {
+  VENUE_OWNER: 'Turf Owner',
+  VENUE_MANAGER: 'Venue Manager',
+  FINANCE_MANAGER: 'Finance Manager',
+  PLATFORM_ADMIN: 'Platform Admin',
+};
 import {
   fetchTenantRefunds,
   fetchTenantCancellationPolicy,
@@ -186,21 +194,29 @@ function OwnerRefundsContent() {
   };
 
   const activeMembership = memberships.find((m) => m.tenantId === selectedTenantId);
-  const canEditPolicy =
-    activeMembership?.role === 'VENUE_OWNER' || user?.globalRoles?.includes('PLATFORM_ADMIN');
+  const isPlatformAdmin = Boolean(user?.globalRoles?.includes('PLATFORM_ADMIN'));
+  const canEditPolicy = activeMembership?.role === 'VENUE_OWNER' || isPlatformAdmin;
 
   return (
     <div className="min-h-screen flex flex-col bg-gray-50">
       <Header />
       <main className="flex-grow max-w-6xl w-full mx-auto px-4 py-8 space-y-6">
+        <PageBreadcrumb
+          items={[
+            { label: 'Owner Portal', href: '/owner/dashboard' },
+            { label: 'Refunds & Policy' },
+          ]}
+          backHref="/owner/dashboard"
+          backLabel="Back to Owner Dashboard"
+        />
         <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 border-b border-gray-200 pb-5">
           <div>
             <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">
-              Refunds & Policy Operations
+              Refunds &amp; Cancellation Rules
             </span>
-            <h1 className="text-2xl font-bold text-gray-900 mt-1">Owner Refund Console</h1>
+            <h1 className="text-2xl font-bold text-gray-900 mt-1">Refunds &amp; Cancellation Policy</h1>
             <p className="text-xs text-gray-500">
-              Review customer cancellations, gateway refund dispatches, offline cash/UPI settlements, and cancellation policy snapshots.
+              Review customer cancellation refunds, record offline settlements, and configure your venue cancellation rules.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
@@ -212,7 +228,7 @@ function OwnerRefundsContent() {
               >
                 {memberships.map((m) => (
                   <option key={m.tenantId} value={m.tenantId}>
-                    {m.businessName} ({m.role})
+                    {m.businessName} ({ROLE_LABELS[m.role] || m.role})
                   </option>
                 ))}
               </select>
@@ -227,12 +243,14 @@ function OwnerRefundsContent() {
                 Configure Cancellation Policy
               </button>
             )}
-            <Link
-              href="/admin/finance/reconciliation"
-              className="rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
-            >
-              Reconciliation Queue
-            </Link>
+            {isPlatformAdmin && (
+              <Link
+                href="/admin/finance/reconciliation"
+                className="rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-700"
+              >
+                Reconciliation Queue
+              </Link>
+            )}
           </div>
         </div>
 

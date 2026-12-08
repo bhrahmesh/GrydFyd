@@ -56,6 +56,25 @@ export default function LoginPage() {
     try {
       const result = await login(email, password);
       if (result.success) {
+        const roles = new Set<string>([
+          ...(result.user?.globalRoles || []),
+          ...(result.user?.memberships?.map((m: TenantMembership) => m.role) || []),
+        ]);
+        const hasPartnerRole =
+          roles.has('VENUE_OWNER') ||
+          roles.has('VENUE_MANAGER') ||
+          roles.has('GROUND_STAFF') ||
+          roles.has('FINANCE_MANAGER') ||
+          roles.has('PLATFORM_ADMIN');
+
+        if (selectedPortal === 'partner' && !hasPartnerRole) {
+          if (typeof window !== 'undefined') {
+            sessionStorage.setItem('gf_workspace', 'partner');
+          }
+          router.push('/owner/onboarding');
+          return;
+        }
+
         let target = resolveDestination(result.user, selectedPortal);
         if (typeof window !== 'undefined') {
           if (selectedPortal === 'player') {

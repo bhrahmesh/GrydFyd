@@ -37,8 +37,8 @@ export default function Footer() {
           <div className="space-y-2.5">
             <div className="text-xs font-semibold uppercase tracking-wider text-slate-400">Facility Partners</div>
             <div className="flex flex-col gap-2 text-sm text-slate-600">
-              <Link href="/owner/onboarding" className="hover:text-blue-600 transition-colors w-fit">For Turf Owners</Link>
-              <Link href="/owner/calendar" className="hover:text-blue-600 transition-colors w-fit">Owner Calendar</Link>
+              <Link href="/register?role=owner" className="hover:text-blue-600 transition-colors w-fit">Register Your Turf</Link>
+              <Link href="/login" className="hover:text-blue-600 transition-colors w-fit">Owner Sign In</Link>
               <a href="mailto:support@grydfynd.in" className="hover:text-brand-600 transition-colors w-fit">
                 Contact Support
               </a>
