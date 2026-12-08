@@ -3,6 +3,8 @@
 GrydFynd uses **Cashfree Payment Gateway (API `2025-01-01`)** with **Cashfree JS SDK v3** (`https://sdk.cashfree.com/js/v3/cashfree.js`).
 
 > **Current Mode:** Configured for **Sandbox / Test Mode** (`CASHFREE_MODE=sandbox`, `CASHFREE_BASE_URL=https://sandbox.cashfree.com/pg`). Do not enable production mode until you have live Cashfree merchant credentials and explicit approval.
+>
+> **Demo Mode (No Cashfree Keys Required):** When `SPRING_PROFILES_ACTIVE=dev` and `PAYMENT_GATEWAY_ENABLED=false`, setting `PAYMENT_SIMULATED_ENABLED=true` enables GrydFynd's interactive demo checkout (`SimulatedPaymentGateway`) for holds, payment capture/failure/retry, PDF receipts, and refunds without requiring Cashfree merchant KYC.
 
 ---
 

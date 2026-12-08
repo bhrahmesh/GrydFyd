@@ -40,6 +40,10 @@ grydfynd:
   security:
     jwt:
       secret: ${JWT_SECRET:grydfynd-local-dev-only-jwt-secret-change-me-32-bytes-minimum}
+  payment:
+    # In dev mode, default to the interactive simulated demo gateway when Cashfree keys are not configured.
+    # Setting PAYMENT_GATEWAY_ENABLED=true (with Cashfree keys) takes precedence automatically.
+    simulated-gateway-enabled: ${PAYMENT_SIMULATED_ENABLED:true}
 
 logging:
   level:
