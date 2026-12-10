@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
 import { createOpenGame } from '@/lib/api/opengames';
 import type { BookingResponse } from '@/types/booking';
 import type { OpenGameDetail, SkillLevel } from '@/types/opengame';
@@ -147,10 +148,26 @@ export function OpenGameHostModal({
                   </option>
                 ))}
               </select>
+              <div className="mt-1.5 text-right">
+                <Link
+                  href="/search?mode=open-game"
+                  onClick={onClose}
+                  className="text-[11px] font-semibold text-brand-700 hover:underline"
+                >
+                  Or select a new venue &amp; book a fresh slot →
+                </Link>
+              </div>
             </div>
           ) : (
-            <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800">
-              You need a confirmed upcoming booking before you can invite players to an Open Game.
+            <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-700 flex items-center justify-between gap-3">
+              <span>Select a venue and confirm your turf slot first to open it to players.</span>
+              <Link
+                href="/search?mode=open-game"
+                onClick={onClose}
+                className="rounded-lg bg-brand-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-700 flex-shrink-0"
+              >
+                Select Venue →
+              </Link>
             </div>
           )}
 

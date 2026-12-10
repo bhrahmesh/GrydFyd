@@ -10,6 +10,7 @@ interface AvailabilityGridProps {
   venueId?: string;
   minPricePaise?: number;
   maxPricePaise?: number;
+  openGameMode?: boolean;
   onClearPriceFilter?: () => void;
   onSlotConflict?: (message: string) => void;
   onSelectNextDay?: () => void;
@@ -21,6 +22,7 @@ export function AvailabilityGrid({
   venueId,
   minPricePaise,
   maxPricePaise,
+  openGameMode = false,
   onClearPriceFilter,
   onSlotConflict,
   onSelectNextDay,
@@ -150,6 +152,7 @@ export function AvailabilityGrid({
               timezone={timezone}
               groundId={groundId}
               venueId={venueId}
+              openGameMode={openGameMode}
               onSlotConflict={onSlotConflict}
             />
           ))}

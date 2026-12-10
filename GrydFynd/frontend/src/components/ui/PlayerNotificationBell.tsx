@@ -10,6 +10,7 @@ import {
   markNotificationRead,
 } from '@/lib/api/notifications';
 import type { NotificationItem } from '@/types/notification';
+import { getNotificationActionLabel, getNotificationMeta } from '@/lib/notificationsUi';
 
 function formatRelative(iso: string) {
   const diffMin = Math.floor((Date.now() - new Date(iso).getTime()) / 60000);
@@ -127,15 +128,22 @@ export function PlayerNotificationBell() {
                 You are all caught up. Reminders before upcoming slots and Open Game updates appear here.
               </div>
             ) : (
-              items.slice(0, 6).map((n) => (
+              items.slice(0, 6).map((n) => {
+                const badge = getNotificationMeta(n.category);
+                return (
                 <div
                   key={n.notificationId}
                   className={`p-3.5 text-xs space-y-2 ${n.read ? 'bg-white' : 'bg-brand-50/40'}`}
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div className="font-semibold text-slate-900 flex items-center gap-1.5">
-                      {!n.read && <span className="w-2 h-2 rounded-full bg-brand-600 flex-shrink-0" />}
-                      <span>{n.title}</span>
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        {!n.read && <span className="w-2 h-2 rounded-full bg-brand-600 flex-shrink-0" />}
+                        <span className={`inline-flex rounded-full border px-2 py-0.5 text-[10px] font-semibold ${badge.badgeClass}`}>
+                          {badge.label}
+                        </span>
+                      </div>
+                      <div className="font-semibold text-slate-900">{n.title}</div>
                     </div>
                     <span className="text-[10px] text-slate-400 whitespace-nowrap">
                       {formatRelative(n.createdAt)}
@@ -171,12 +179,13 @@ export function PlayerNotificationBell() {
                         }}
                         className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
                       >
-                        {n.bookingId ? 'Manage / Cancel' : 'Open Lobby'}
+                        {getNotificationActionLabel(n)}
                       </Link>
                     )}
                   </div>
                 </div>
-              ))
+                );
+              })
             )}
           </div>
 

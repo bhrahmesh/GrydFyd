@@ -12,6 +12,7 @@ interface VenueCardProps {
     sport?: string;
     minPricePaise?: number;
     maxPricePaise?: number;
+    mode?: string;
   };
 }
 
@@ -37,6 +38,7 @@ export default function VenueCard({ venue, filterContext }: VenueCardProps) {
   if (filterContext?.maxPricePaise !== undefined) {
     query.set('maxPricePaise', String(filterContext.maxPricePaise));
   }
+  if (filterContext?.mode) query.set('mode', filterContext.mode);
   const qs = query.toString();
   const href = qs ? `/venues/${venue.venueId}?${qs}` : `/venues/${venue.venueId}`;
 

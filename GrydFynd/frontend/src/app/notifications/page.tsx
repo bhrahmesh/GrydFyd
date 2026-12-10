@@ -13,29 +13,15 @@ import {
 } from '@/lib/api/notifications';
 import type { NotificationItem } from '@/types/notification';
 import { BellIcon } from '@/components/ui/Icons';
+import { getNotificationActionLabel, getNotificationMeta } from '@/lib/notificationsUi';
 
-type FilterTab = 'ALL' | 'REMINDERS' | 'BOOKINGS' | 'OPEN_GAMES';
+type FilterTab = 'ALL' | 'REMINDERS' | 'BOOKINGS' | 'OPEN_GAMES' | 'JOIN_REQUESTS';
 
 function formatTimestamp(iso: string) {
   return new Intl.DateTimeFormat('en-IN', {
     dateStyle: 'medium',
     timeStyle: 'short',
   }).format(new Date(iso));
-}
-
-function categoryBadge(cat: NotificationItem['category']) {
-  switch (cat) {
-    case 'BOOKING_REMINDER':
-    case 'OPEN_GAME_REMINDER':
-      return { label: 'Reminder', cls: 'bg-amber-50 text-amber-800 border-amber-200' };
-    case 'BOOKING_CONFIRMED':
-      return { label: 'Booking Confirmed', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' };
-    case 'BOOKING_CANCELLED':
-    case 'REFUND_UPDATE':
-      return { label: 'Cancellation & Refund', cls: 'bg-red-50 text-red-700 border-red-200' };
-    default:
-      return { label: 'Open Game', cls: 'bg-blue-50 text-blue-700 border-blue-200' };
-  }
 }
 
 function NotificationsContent() {
@@ -63,17 +49,18 @@ function NotificationsContent() {
     load();
   }, [load]);
 
+  const counts = useMemo(() => {
+    const out = { ALL: items.length, REMINDERS: 0, BOOKINGS: 0, OPEN_GAMES: 0, JOIN_REQUESTS: 0 };
+    for (const n of items) {
+      const grp = getNotificationMeta(n.category).group;
+      out[grp] += 1;
+    }
+    return out;
+  }, [items]);
+
   const filtered = useMemo(() => {
     if (tab === 'ALL') return items;
-    if (tab === 'REMINDERS') {
-      return items.filter(
-        (n) => n.category === 'BOOKING_REMINDER' || n.category === 'OPEN_GAME_REMINDER'
-      );
-    }
-    if (tab === 'BOOKINGS') {
-      return items.filter((n) => n.category.startsWith('BOOKING_') || n.category === 'REFUND_UPDATE');
-    }
-    return items.filter((n) => n.category.startsWith('OPEN_GAME_'));
+    return items.filter((n) => getNotificationMeta(n.category).group === tab);
   }, [items, tab]);
 
   const handleConfirmComing = async (id: string) => {
@@ -131,10 +118,11 @@ function NotificationsContent() {
           <div className="flex flex-wrap items-center gap-2">
             {(
               [
-                { key: 'ALL', label: 'All' },
-                { key: 'REMINDERS', label: 'Upcoming Reminders' },
-                { key: 'BOOKINGS', label: 'Bookings & Refunds' },
-                { key: 'OPEN_GAMES', label: 'Open Games' },
+                { key: 'ALL', label: `All (${counts.ALL})` },
+                { key: 'REMINDERS', label: `Slot Reminders (${counts.REMINDERS})` },
+                { key: 'BOOKINGS', label: `Personal Turf Bookings (${counts.BOOKINGS})` },
+                { key: 'OPEN_GAMES', label: `My Open Games (${counts.OPEN_GAMES})` },
+                { key: 'JOIN_REQUESTS', label: `Incoming Join Requests (${counts.JOIN_REQUESTS})` },
               ] as { key: FilterTab; label: string }[]
             ).map((t) => (
               <button
@@ -172,7 +160,7 @@ function NotificationsContent() {
           ) : (
             <div className="space-y-3">
               {filtered.map((n) => {
-                const badge = categoryBadge(n.category);
+                const badge = getNotificationMeta(n.category);
                 return (
                   <div
                     key={n.notificationId}
@@ -181,9 +169,9 @@ function NotificationsContent() {
                     }`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 flex-wrap">
                         {!n.read && <span className="w-2 h-2 rounded-full bg-brand-600" />}
-                        <span className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${badge.cls}`}>
+                        <span className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${badge.badgeClass}`}>
                           {badge.label}
                         </span>
                         <h2 className="text-sm font-bold text-slate-900">{n.title}</h2>
@@ -225,7 +213,7 @@ function NotificationsContent() {
                           href={n.actionUrl}
                           className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                         >
-                          {n.bookingId ? 'View Booking' : 'View Open Game'}
+                          {getNotificationActionLabel(n)}
                         </Link>
                       )}
 

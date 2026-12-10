@@ -11,6 +11,7 @@ interface SlotCardProps {
   timezone: string;
   groundId?: string;
   venueId?: string;
+  openGameMode?: boolean;
   onSlotConflict?: (message: string) => void;
 }
 
@@ -40,7 +41,7 @@ function formatTime(isoString: string, timezone: string): string {
   }).format(new Date(isoString));
 }
 
-export function SlotCard({ slot, timezone, groundId, onSlotConflict }: SlotCardProps) {
+export function SlotCard({ slot, timezone, groundId, openGameMode = false, onSlotConflict }: SlotCardProps) {
   const router = useRouter();
   const { isAuthenticated } = useAuth();
   const [isBooking, setIsBooking] = useState(false);
@@ -71,7 +72,7 @@ export function SlotCard({ slot, timezone, groundId, onSlotConflict }: SlotCardP
     );
 
     if (res.ok && res.data) {
-      router.push(`/checkout/${res.data.bookingId}`);
+      router.push(`/checkout/${res.data.bookingId}${openGameMode ? '?mode=open-game' : ''}`);
     } else if (!res.ok) {
       const msg = res.error ?? 'Failed to book slot';
       setBookingError(msg);

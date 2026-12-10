@@ -73,6 +73,7 @@ function SearchPageContent() {
   const [sort, setSort] = useState<SortMode>(
     (searchParams.get('sort') as SortMode) || 'RELEVANCE'
   );
+  const isOpenGameMode = searchParams.get('mode') === 'open-game';
   const [page, setPage] = useState(() => {
     const p = parseInt(searchParams.get('page') || '0', 10);
     return Number.isFinite(p) && p >= 0 ? p : 0;
@@ -236,11 +237,27 @@ function SearchPageContent() {
     <div className="flex flex-col min-h-screen bg-slate-50">
       <Header />
       <main className="flex-1 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 w-full animate-fade-up">
-        <div className="mb-6">
-          <h1 className="text-2xl sm:text-3xl font-bold text-slate-900">Find Venues</h1>
-          <p className="text-sm text-slate-500 mt-1">
-            Search turfs, filter by sport, play date, or slot price, and pick your slot.
-          </p>
+        <div className="mb-6 space-y-3">
+          {isOpenGameMode && (
+            <div className="rounded-2xl border border-brand-200 bg-brand-50 px-5 py-3.5 text-xs text-brand-900 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <span className="font-bold">Step 1 of 3 · Host an Open Game:</span> Select a venue below to pick your ground and time slot. You can open the match to teammates during checkout.
+              </div>
+              <button
+                type="button"
+                onClick={() => router.push('/open-games')}
+                className="font-semibold text-brand-700 hover:underline self-start sm:self-center flex-shrink-0"
+              >
+                ← Back to Open Games
+              </button>
+            </div>
+          )}
+          <div>
+            <h1 className="text-2xl sm:text-3xl font-bold text-slate-900">Find Venues</h1>
+            <p className="text-sm text-slate-500 mt-1">
+              Search turfs, filter by sport, play date, or slot price, and pick your slot.
+            </p>
+          </div>
         </div>
 
         <div className="mb-6 flex gap-3">
@@ -394,6 +411,7 @@ function SearchPageContent() {
                         sport: sport || undefined,
                         minPricePaise: minPricePaiseNum,
                         maxPricePaise: maxPricePaiseNum,
+                        mode: isOpenGameMode ? 'open-game' : undefined,
                       }}
                     />
                   ))}

@@ -131,6 +131,19 @@ public class OpenGameService {
         hostParticipant.setNote("Game host");
         participantRepository.save(hostParticipant);
 
+        notificationService.createSimple(
+                actorUserId,
+                NotificationCategory.OPEN_GAME_HOSTED,
+                "Open Game Published — " + saved.getTitle(),
+                "Your confirmed slot (" + booking.getBookingReference() + ") at " + venue.getName()
+                        + " is now open for teammates (" + saved.getSpotsAvailable() + " open spot(s)).",
+                booking.getId(),
+                saved.getId(),
+                "/open-games/" + saved.getId(),
+                false,
+                "OG:HOSTED:" + saved.getId()
+        );
+
         return getOpenGameDetail(saved.getId(), actorUserId);
     }
 
@@ -295,15 +308,20 @@ public class OpenGameService {
         openGameRepository.save(game);
 
         String joinerName = userRepository.findById(actorUserId).map(User::getFullName).orElse("A player");
+        String hostTitle = switch (participant.getStatus()) {
+            case PENDING -> "Join Request — " + game.getTitle();
+            case CONFIRMED -> "New Player Joined — " + game.getTitle();
+            default -> "Waitlist Join — " + game.getTitle();
+        };
         String hostSummary = switch (participant.getStatus()) {
             case CONFIRMED -> joinerName + " joined with " + requestedSpots + " spot(s) for \"" + game.getTitle() + "\".";
-            case PENDING -> joinerName + " requested " + requestedSpots + " spot(s) in \"" + game.getTitle() + "\". Review in lobby.";
+            case PENDING -> joinerName + " requested " + requestedSpots + " spot(s) in \"" + game.getTitle() + "\". Review and approve or decline in the match lobby.";
             default -> joinerName + " joined the waitlist (" + requestedSpots + " spot(s)) for \"" + game.getTitle() + "\".";
         };
         notificationService.createSimple(
                 game.getHostUserId(),
-                NotificationCategory.OPEN_GAME_UPDATE,
-                "Open Game Update — " + game.getTitle(),
+                NotificationCategory.OPEN_GAME_JOIN_REQUEST,
+                hostTitle,
                 hostSummary,
                 null,
                 game.getId(),
@@ -311,19 +329,28 @@ public class OpenGameService {
                 false,
                 null
         );
-        if (participant.getStatus() == ParticipantStatus.CONFIRMED) {
-            notificationService.createSimple(
-                    actorUserId,
-                    NotificationCategory.OPEN_GAME_UPDATE,
-                    "Spot Confirmed — " + game.getTitle(),
-                    "Your group (" + requestedSpots + " spot(s)) is confirmed for \"" + game.getTitle() + "\".",
-                    null,
-                    game.getId(),
-                    "/open-games/" + game.getId(),
-                    false,
-                    null
-            );
-        }
+
+        String joinerTitle = switch (participant.getStatus()) {
+            case CONFIRMED -> "Open Game Spot Confirmed — " + game.getTitle();
+            case PENDING -> "Join Request Sent — " + game.getTitle();
+            default -> "Added to Waitlist — " + game.getTitle();
+        };
+        String joinerSummary = switch (participant.getStatus()) {
+            case CONFIRMED -> "Your group (" + requestedSpots + " spot(s)) is confirmed for \"" + game.getTitle() + "\".";
+            case PENDING -> "Your request for " + requestedSpots + " spot(s) was sent to the host of \"" + game.getTitle() + "\".";
+            default -> "You joined the waitlist (" + requestedSpots + " spot(s)) for \"" + game.getTitle() + "\".";
+        };
+        notificationService.createSimple(
+                actorUserId,
+                NotificationCategory.OPEN_GAME_JOINED,
+                joinerTitle,
+                joinerSummary,
+                null,
+                game.getId(),
+                "/open-games/" + game.getId(),
+                false,
+                null
+        );
 
         return getOpenGameDetail(gameId, actorUserId);
     }
@@ -372,14 +399,14 @@ public class OpenGameService {
         openGameRepository.save(game);
 
         String msgTitle = decision.isApprove()
-                ? "Spot Approved — " + game.getTitle()
-                : "Squad Update — " + game.getTitle();
+                ? "Join Request Approved — " + game.getTitle()
+                : "Join Request Declined — " + game.getTitle();
         String msgBody = decision.isApprove()
                 ? "The host approved your spot (" + participant.getGroupSize() + " player(s)) for \"" + game.getTitle() + "\"."
                 : "Your spot or request for \"" + game.getTitle() + "\" was declined or removed by the host.";
         notificationService.createSimple(
                 participant.getUserId(),
-                NotificationCategory.OPEN_GAME_UPDATE,
+                decision.isApprove() ? NotificationCategory.OPEN_GAME_JOINED : NotificationCategory.OPEN_GAME_UPDATE,
                 msgTitle,
                 msgBody,
                 null,

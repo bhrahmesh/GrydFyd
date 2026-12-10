@@ -2,7 +2,7 @@
 
 import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import Header from '@/components/ui/Header';
 import Footer from '@/components/ui/Footer';
 import { useAuth } from '@/hooks/useAuth';
@@ -37,13 +37,21 @@ function formatSlotWindow(startIso: string, endIso: string, tz?: string) {
   return `${datePart} · ${timeFmt.format(new Date(startIso))} – ${timeFmt.format(new Date(endIso))}`;
 }
 
-function OpenGameCard({ game }: { game: OpenGameSummary }) {
+function OpenGameCard({
+  game,
+  highlighted = false,
+}: {
+  game: OpenGameSummary;
+  highlighted?: boolean;
+}) {
   const fillPercent = Math.min(100, Math.round((game.confirmedCount / Math.max(1, game.totalSpots)) * 100));
 
   return (
     <Link
       href={`/open-games/${game.gameId}`}
-      className="group flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-xs transition-all hover:border-brand-300 hover:shadow-md"
+      className={`group flex flex-col justify-between rounded-2xl border bg-white p-5 shadow-xs transition-all hover:border-brand-300 hover:shadow-md ${
+        highlighted ? 'border-brand-500 ring-2 ring-brand-500/20' : 'border-slate-200'
+      }`}
     >
       <div>
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
@@ -56,9 +64,16 @@ function OpenGameCard({ game }: { game: OpenGameSummary }) {
             </span>
           </div>
           {game.myStatus ? (
-            <span className="inline-flex items-center rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-blue-700 border border-blue-200">
-              {game.myRole === 'HOST' ? 'Hosting' : game.myStatus === 'CONFIRMED' ? 'Joined' : game.myStatus}
-            </span>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="inline-flex items-center rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-blue-700 border border-blue-200">
+                {game.myRole === 'HOST' ? 'Hosting' : game.myStatus === 'CONFIRMED' ? 'Joined' : game.myStatus}
+              </span>
+              {game.myRole === 'HOST' && game.pendingCount > 0 && (
+                <span className="inline-flex items-center rounded-full bg-purple-50 px-2.5 py-0.5 text-[11px] font-semibold text-purple-800 border border-purple-200">
+                  {game.pendingCount} request{game.pendingCount === 1 ? '' : 's'}
+                </span>
+              )}
+            </div>
           ) : (
             <span
               className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
@@ -133,10 +148,19 @@ function OpenGameCard({ game }: { game: OpenGameSummary }) {
 
 function OpenGamesContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { user, isAuthenticated } = useAuth();
   const isPlayer = isAuthenticated && hasPlayerAccess(user) && resolveUserPortal(user) === 'PLAYER';
+  const hostedId = searchParams.get('hosted');
+  const initialTab = searchParams.get('tab') === 'my' ? 'MY' : 'BROWSE';
 
-  const [tab, setTab] = useState<'BROWSE' | 'MY'>('BROWSE');
+  const [tab, setTab] = useState<'BROWSE' | 'MY'>(initialTab);
+
+  useEffect(() => {
+    if (searchParams.get('tab') === 'my') {
+      setTab('MY');
+    }
+  }, [searchParams]);
   const [games, setGames] = useState<OpenGameSummary[]>([]);
   const [myGames, setMyGames] = useState<OpenGameSummary[]>([]);
   const [eligibleBookings, setEligibleBookings] = useState<BookingResponse[]>([]);
@@ -191,7 +215,11 @@ function OpenGamesContent() {
 
   const handleHostClick = () => {
     if (!isAuthenticated) {
-      router.push('/login?role=player&next=/open-games');
+      router.push('/login?role=player&next=/search?mode=open-game');
+      return;
+    }
+    if (eligibleBookings.length === 0) {
+      router.push('/search?mode=open-game');
       return;
     }
     setHostModalOpen(true);
@@ -215,12 +243,6 @@ function OpenGamesContent() {
               </p>
             </div>
             <div className="flex items-center gap-2.5 flex-shrink-0">
-              <Link
-                href="/search"
-                className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-              >
-                Book a Turf
-              </Link>
               <button
                 type="button"
                 onClick={handleHostClick}
@@ -230,6 +252,25 @@ function OpenGamesContent() {
               </button>
             </div>
           </div>
+
+          {hostedId && (
+            <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-5 py-4 text-xs text-emerald-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <div className="font-bold text-sm text-emerald-950">
+                  Open Game Live &amp; Visible to Players ✓
+                </div>
+                <div className="mt-0.5 text-emerald-800">
+                  Your slot booking is confirmed and listed on the Open Games board. Click your match card below to review incoming player requests, manage the squad, or post instructions.
+                </div>
+              </div>
+              <Link
+                href={`/open-games/${hostedId}`}
+                className="rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-800 flex-shrink-0 self-start sm:self-center"
+              >
+                Manage Match &amp; Requests →
+              </Link>
+            </div>
+          )}
 
           {/* Tabs & Filters */}
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -351,7 +392,11 @@ function OpenGamesContent() {
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
               {displayedGames.map((game) => (
-                <OpenGameCard key={game.gameId} game={game} />
+                <OpenGameCard
+                  key={game.gameId}
+                  game={game}
+                  highlighted={Boolean(hostedId && game.gameId === hostedId)}
+                />
               ))}
             </div>
           )}

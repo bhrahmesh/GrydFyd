@@ -51,6 +51,10 @@ export default function VenueDetailPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [selectedGround, setSelectedGround] = useState<PublicGroundDto | null>(null);
+  const [openGameMode] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return new URLSearchParams(window.location.search).get('mode') === 'open-game';
+  });
   const [selectedDate, setSelectedDate] = useState<Date>(() => parseDateFromUrl());
   const [minPricePaise, setMinPricePaise] = useState<number | undefined>(() => {
     if (typeof window === 'undefined') return undefined;
@@ -179,12 +183,18 @@ export default function VenueDetailPage() {
       <main className="flex-1 max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 w-full animate-fade-up space-y-8">
         {/* Breadcrumb */}
         <div className="flex items-center gap-2 text-xs text-slate-500">
-          <Link href="/search" className="hover:text-brand-600 font-medium">
+          <Link href={openGameMode ? '/search?mode=open-game' : '/search'} className="hover:text-brand-600 font-medium">
             ← Back to Find Venues
           </Link>
           <span>/</span>
           <span className="text-slate-800 font-semibold truncate">{venue.venueName}</span>
         </div>
+
+        {openGameMode && (
+          <div className="rounded-2xl border border-brand-200 bg-brand-50 px-5 py-3.5 text-xs text-brand-900">
+            <span className="font-bold">Step 2 of 3 · Host an Open Game:</span> Choose a ground and tap any green time slot below to proceed to checkout and publish your Open Game.
+          </div>
+        )}
 
         {/* Cover image */}
         <div className="relative h-64 sm:h-72 rounded-2xl overflow-hidden bg-gradient-to-br from-brand-100 to-brand-200 shadow-md border border-slate-200/70 group">
@@ -349,6 +359,7 @@ export default function VenueDetailPage() {
                   venueId={venueId}
                   minPricePaise={minPricePaise}
                   maxPricePaise={maxPricePaise}
+                  openGameMode={openGameMode}
                   onClearPriceFilter={() => {
                     setMinPricePaise(undefined);
                     setMaxPricePaise(undefined);
