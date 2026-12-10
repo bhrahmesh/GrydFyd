@@ -1,0 +1,25 @@
+# Environment & secrets
+.env
+.env.local
+.env.*.local
+
+# Generated runtime data (PDF receipts, local uploads)
+data/
+GrydFynd/backend/data/
+
+# Test & IDE artifacts
+test-results/
+playwright-report/
+.vscode/
+.idea/
+*.log
+
+# Build outputs
+target/
+node_modules/
+.next/
+out/
+dist/
+
+# Unrelated nested working directory
+GrydFynd---TurfBook/

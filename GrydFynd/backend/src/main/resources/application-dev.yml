@@ -12,7 +12,7 @@ spring:
       on-profile: dev
 
   datasource:
-    url: jdbc:postgresql://${DB_HOST:172.29.90.142}:${DB_PORT:5432}/${DB_NAME:grydfynd}
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/${DB_NAME:grydfynd}
     username: ${DB_USERNAME:grydfynd_user}
     password: ${DB_PASSWORD:grydfynd_pass}
     driver-class-name: org.postgresql.Driver

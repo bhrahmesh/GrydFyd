@@ -1,7 +1,7 @@
 # Isolated PostgreSQL test profile (never uses the development database)
 spring:
   datasource:
-    url: jdbc:postgresql://${TEST_DB_HOST:172.29.90.142}:${TEST_DB_PORT:5432}/${TEST_DB_NAME:grydfynd_test}
+    url: jdbc:postgresql://${TEST_DB_HOST:localhost}:${TEST_DB_PORT:5432}/${TEST_DB_NAME:grydfynd_test}
     username: ${TEST_DB_USERNAME:grydfynd_user}
     password: ${TEST_DB_PASSWORD:grydfynd_pass}
     driver-class-name: org.postgresql.Driver

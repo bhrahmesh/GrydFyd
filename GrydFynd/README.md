@@ -92,7 +92,7 @@ $env:DB_USERNAME = "grydfynd_user"
 $env:DB_PASSWORD = "grydfynd_pass"
 
 # Build
-.\mvnw.cmd clean package -DskipTests
+mvn clean package -DskipTests
 
 # Run
 java -jar target/grydfynd-backend-0.0.1-SNAPSHOT.jar
@@ -105,9 +105,20 @@ export SPRING_PROFILES_ACTIVE=dev
 export DB_HOST=localhost DB_PORT=5432 DB_NAME=grydfynd
 export DB_USERNAME=grydfynd_user DB_PASSWORD=grydfynd_pass
 
-./mvnw clean package -DskipTests
+mvn clean package -DskipTests
 java -jar target/grydfynd-backend-0.0.1-SNAPSHOT.jar
 ```
+
+> **Optional Razorpay Test Mode:** Set `PAYMENT_GATEWAY_ENABLED=true`, `RAZORPAY_TEST_MODE=true`, `RAZORPAY_KEY_ID`, and `RAZORPAY_KEY_SECRET` (your own Razorpay Test Mode keys) in `.env` before starting the backend to enable Razorpay Hosted Checkout on `/checkout/[bookingId]`.
+
+### Demo Login Accounts (Seeded Automatically in `dev` Profile)
+
+| Portal | Role | Email | Password |
+|---|---|---|---|
+| Player (`/login`) | Customer | `player@grydfynd.in` | `Player@123` |
+| Partner (`/login?role=owner`) | Venue Owner | `demo-partner@grydfynd.in` | `DemoPass@123` |
+| Partner (`/login?role=owner`) | Venue Manager | `manager@grydfynd.in` | `Staff@123` |
+| Partner (`/login?role=owner`) | Ground Staff | `staff@grydfynd.in` | `Staff@123` |
 
 **Expected startup output:**
 ```
