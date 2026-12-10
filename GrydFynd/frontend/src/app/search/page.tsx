@@ -142,7 +142,7 @@ function SearchPageContent() {
           parsedRadius !== undefined && Number.isFinite(parsedRadius) ? parsedRadius : undefined,
         sort,
         page,
-        size: 12,
+        size: 24,
       });
       setVenues(result.venues);
       setTotalElements(result.totalElements);

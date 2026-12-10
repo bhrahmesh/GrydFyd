@@ -13,6 +13,7 @@ import com.grydfynd.venue.entity.Sport;
 import com.grydfynd.venue.entity.Venue;
 import com.grydfynd.venue.enums.GroundStatus;
 import com.grydfynd.venue.enums.GroundType;
+import com.grydfynd.venue.enums.VenueStatus;
 import com.grydfynd.venue.repository.GroundRepository;
 import com.grydfynd.venue.repository.PricingRuleRepository;
 import com.grydfynd.venue.repository.SportRepository;
@@ -33,6 +34,7 @@ public class GroundService {
     private final SportRepository sportRepository;
     private final PricingRuleRepository pricingRuleRepository;
     private final VenueService venueService;
+    private final VenueMediaService venueMediaService;
     private final ApplicationEventPublisher eventPublisher;
 
     public GroundService(GroundRepository groundRepository,
@@ -40,12 +42,14 @@ public class GroundService {
                          SportRepository sportRepository,
                          PricingRuleRepository pricingRuleRepository,
                          VenueService venueService,
+                         VenueMediaService venueMediaService,
                          ApplicationEventPublisher eventPublisher) {
         this.groundRepository = groundRepository;
         this.venueRepository = venueRepository;
         this.sportRepository = sportRepository;
         this.pricingRuleRepository = pricingRuleRepository;
         this.venueService = venueService;
+        this.venueMediaService = venueMediaService;
         this.eventPublisher = eventPublisher;
     }
 
@@ -83,6 +87,18 @@ public class GroundService {
         );
 
         Ground saved = groundRepository.save(ground);
+        venueService.ensureDefaultOperatingHours(venue);
+        List<String> sportCodes = groundRepository.findAllByVenueIdActive(venueId).stream()
+                .filter(g -> g.getGroundStatus() == GroundStatus.ACTIVE)
+                .map(g -> g.getSport().getCode())
+                .collect(Collectors.toList());
+        venueMediaService.ensureVenueCoverImage(venue.getId(), venue.getName(), venue.getDescription(), sportCodes);
+        if (venue.getVenueStatus() == VenueStatus.ACTIVE && !venue.isPublished()) {
+            venue.setPublished(true);
+            venue.setUpdatedAt(Instant.now());
+            venueRepository.save(venue);
+            venueRepository.syncLocation(venue.getId(), venue.getLongitude(), venue.getLatitude());
+        }
         eventPublisher.publishEvent(CalendarChangedEvent.forVenueConfig(
                 venue.getTenant().getId(), venue.getId(), saved.getId()));
         return mapToGroundResponse(saved);
@@ -143,6 +159,12 @@ public class GroundService {
 
         ground.setUpdatedAt(Instant.now());
         Ground saved = groundRepository.save(ground);
+        List<String> sportCodes = groundRepository.findAllByVenueIdActive(saved.getVenue().getId()).stream()
+                .filter(g -> g.getGroundStatus() == GroundStatus.ACTIVE)
+                .map(g -> g.getSport().getCode())
+                .collect(Collectors.toList());
+        venueMediaService.ensureVenueCoverImage(
+                saved.getVenue().getId(), saved.getVenue().getName(), saved.getVenue().getDescription(), sportCodes);
         eventPublisher.publishEvent(CalendarChangedEvent.forVenueConfig(
                 saved.getTenant().getId(), saved.getVenue().getId(), saved.getId()));
         return mapToGroundResponse(saved);

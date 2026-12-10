@@ -28,6 +28,7 @@ public class VenueResponse {
     private List<AmenityResponse> amenities;
     private int groundCount;
     private boolean published;
+    private String coverImageUrl;
     private Instant createdAt;
     private Instant updatedAt;
 
@@ -92,6 +93,9 @@ public class VenueResponse {
 
     public boolean isPublished() { return published; }
     public void setPublished(boolean published) { this.published = published; }
+
+    public String getCoverImageUrl() { return coverImageUrl; }
+    public void setCoverImageUrl(String coverImageUrl) { this.coverImageUrl = coverImageUrl; }
 
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }

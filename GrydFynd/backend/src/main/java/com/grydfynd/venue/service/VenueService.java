@@ -17,10 +17,12 @@ import com.grydfynd.venue.dto.CreateVenueRequest;
 import com.grydfynd.venue.dto.UpdateVenueRequest;
 import com.grydfynd.venue.dto.VenueResponse;
 import com.grydfynd.venue.entity.Amenity;
+import com.grydfynd.venue.entity.OperatingHours;
 import com.grydfynd.venue.entity.Venue;
 import com.grydfynd.venue.enums.VenueStatus;
 import com.grydfynd.venue.repository.AmenityRepository;
 import com.grydfynd.venue.repository.GroundRepository;
+import com.grydfynd.venue.repository.OperatingHoursRepository;
 import com.grydfynd.venue.repository.VenueRepository;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
@@ -28,6 +30,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.text.Normalizer;
 import java.time.Instant;
+import java.time.LocalTime;
 import java.util.*;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -37,10 +40,12 @@ public class VenueService {
 
     private final VenueRepository venueRepository;
     private final GroundRepository groundRepository;
+    private final OperatingHoursRepository operatingHoursRepository;
     private final TenantRepository tenantRepository;
     private final TenantMembershipRepository tenantMembershipRepository;
     private final UserRepository userRepository;
     private final AmenityRepository amenityRepository;
+    private final VenueMediaService venueMediaService;
     private final ApplicationEventPublisher eventPublisher;
 
     private static final Pattern NONLATIN = Pattern.compile("[^\\w-]");
@@ -48,17 +53,21 @@ public class VenueService {
 
     public VenueService(VenueRepository venueRepository,
                         GroundRepository groundRepository,
+                        OperatingHoursRepository operatingHoursRepository,
                         TenantRepository tenantRepository,
                         TenantMembershipRepository tenantMembershipRepository,
                         UserRepository userRepository,
                         AmenityRepository amenityRepository,
+                        VenueMediaService venueMediaService,
                         ApplicationEventPublisher eventPublisher) {
         this.venueRepository = venueRepository;
         this.groundRepository = groundRepository;
+        this.operatingHoursRepository = operatingHoursRepository;
         this.tenantRepository = tenantRepository;
         this.tenantMembershipRepository = tenantMembershipRepository;
         this.userRepository = userRepository;
         this.amenityRepository = amenityRepository;
+        this.venueMediaService = venueMediaService;
         this.eventPublisher = eventPublisher;
     }
 
@@ -120,17 +129,23 @@ public class VenueService {
 
         Venue saved = venueRepository.save(venue);
         venueRepository.syncLocation(saved.getId(), saved.getLongitude(), saved.getLatitude());
+        ensureDefaultOperatingHours(saved);
+        String coverImageUrl = venueMediaService.ensureVenueCoverImage(
+                saved.getId(), saved.getName(), saved.getDescription(), List.of());
         eventPublisher.publishEvent(CalendarChangedEvent.forVenueConfig(
                 saved.getTenant().getId(), saved.getId(), null));
-        return mapToVenueResponse(saved);
+        return mapToVenueResponse(saved, coverImageUrl);
     }
 
     @Transactional(readOnly = true)
     public List<VenueResponse> listVenuesByTenant(UUID userId, UUID tenantId) {
         verifyTenantAccess(userId, tenantId, false);
-        return venueRepository.findAllByTenantIdActive(tenantId)
-                .stream()
-                .map(this::mapToVenueResponse)
+        List<Venue> venues = venueRepository.findAllByTenantIdActive(tenantId);
+        List<UUID> venueIds = venues.stream().map(Venue::getId).collect(Collectors.toList());
+        Map<UUID, String> coverUrls = venueMediaService.findCoverImageUrls(venueIds);
+        return venues.stream()
+                .map(v -> mapToVenueResponse(v, coverUrls.getOrDefault(
+                        v.getId(), venueMediaService.resolveCoverImageUrl(v.getName(), v.getDescription(), List.of()))))
                 .collect(Collectors.toList());
     }
 
@@ -180,6 +195,10 @@ public class VenueService {
         venue.setUpdatedAt(Instant.now());
         Venue saved = venueRepository.save(venue);
         venueRepository.syncLocation(saved.getId(), saved.getLongitude(), saved.getLatitude());
+        List<String> sportCodes = groundRepository.findAllByVenueIdActive(saved.getId()).stream()
+                .map(g -> g.getSport().getCode())
+                .collect(Collectors.toList());
+        venueMediaService.ensureVenueCoverImage(saved.getId(), saved.getName(), saved.getDescription(), sportCodes);
         eventPublisher.publishEvent(CalendarChangedEvent.forVenueConfig(
                 saved.getTenant().getId(), saved.getId(), null));
         return mapToVenueResponse(saved);
@@ -214,12 +233,46 @@ public class VenueService {
         venue.setUpdatedAt(Instant.now());
         Venue saved = venueRepository.save(venue);
         venueRepository.syncLocation(saved.getId(), saved.getLongitude(), saved.getLatitude());
+        if (publish) {
+            ensureDefaultOperatingHours(saved);
+            List<String> sportCodes = groundRepository.findAllByVenueIdActive(saved.getId()).stream()
+                    .map(g -> g.getSport().getCode())
+                    .collect(Collectors.toList());
+            venueMediaService.ensureVenueCoverImage(
+                    saved.getId(), saved.getName(), saved.getDescription(), sportCodes);
+        }
         eventPublisher.publishEvent(CalendarChangedEvent.forVenueConfig(
                 saved.getTenant().getId(), saved.getId(), null));
         return mapToVenueResponse(saved);
     }
 
+    /**
+     * Populates a standard 06:00-23:00 daily operating schedule when a new venue
+     * does not yet have explicit operating hours so slots are immediately bookable.
+     */
+    @Transactional
+    public void ensureDefaultOperatingHours(Venue venue) {
+        if (!operatingHoursRepository.findAllByVenueId(venue.getId()).isEmpty()) {
+            return;
+        }
+        List<OperatingHours> defaults = new ArrayList<>(7);
+        LocalTime open = LocalTime.of(6, 0);
+        LocalTime close = LocalTime.of(23, 0);
+        for (short dow = 1; dow <= 7; dow++) {
+            defaults.add(new OperatingHours(venue, null, dow, open, close, false));
+        }
+        operatingHoursRepository.saveAll(defaults);
+    }
+
     public VenueResponse mapToVenueResponse(Venue venue) {
+        String coverImageUrl = venueMediaService.findCoverImageUrl(venue.getId());
+        if (coverImageUrl == null || coverImageUrl.isBlank()) {
+            coverImageUrl = venueMediaService.resolveCoverImageUrl(venue.getName(), venue.getDescription(), List.of());
+        }
+        return mapToVenueResponse(venue, coverImageUrl);
+    }
+
+    public VenueResponse mapToVenueResponse(Venue venue, String coverImageUrl) {
         VenueResponse dto = new VenueResponse();
         dto.setId(venue.getId());
         dto.setTenantId(venue.getTenant().getId());
@@ -251,6 +304,7 @@ public class VenueService {
 
         dto.setGroundCount(groundRepository.findAllByVenueIdActive(venue.getId()).size());
         dto.setPublished(venue.isPublished());
+        dto.setCoverImageUrl(coverImageUrl);
         return dto;
     }
 

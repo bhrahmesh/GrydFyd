@@ -37,6 +37,8 @@ export interface Venue {
   contactEmail: string | null;
   timezone: string;
   venueStatus: VenueStatus;
+  published: boolean;
+  coverImageUrl?: string | null;
   amenities: Amenity[];
   groundCount: number;
   createdAt: string;

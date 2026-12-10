@@ -16,10 +16,22 @@ function NewVenueContent() {
   const searchParams = useSearchParams();
   const { user } = useAuth();
 
-  const memberships: any[] = user?.memberships || [];
-  const defaultTenantId = searchParams.get('tenantId') || (memberships.length > 0 ? memberships[0].tenantId : '');
+  const memberships: { tenantId: string; businessName: string }[] = React.useMemo(
+    () => user?.memberships || [],
+    [user?.memberships]
+  );
+  const queryTenantId = searchParams.get('tenantId') || '';
 
-  const [tenantId, setTenantId] = useState(defaultTenantId);
+  const [tenantId, setTenantId] = useState(
+    queryTenantId || (memberships.length > 0 ? memberships[0].tenantId : '')
+  );
+
+  useEffect(() => {
+    if (!tenantId) {
+      const next = queryTenantId || (memberships.length > 0 ? memberships[0].tenantId : '');
+      if (next) setTenantId(next);
+    }
+  }, [tenantId, queryTenantId, memberships]);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [addressLine1, setAddressLine1] = useState('');
@@ -99,6 +111,18 @@ function NewVenueContent() {
         </div>
 
         <div className="bg-white p-6 sm:p-8 rounded-xl border border-gray-200 shadow-sm">
+          {memberships.length === 0 ? (
+            <div className="py-8 text-center space-y-3">
+              <h2 className="text-base font-bold text-gray-900">Business Profile Required First</h2>
+              <p className="text-xs text-gray-600 max-w-md mx-auto">
+                Register your turf business name and city before creating your first venue.
+              </p>
+              <Link href="/owner/onboarding" className="btn-primary inline-block text-xs px-5 py-2.5 rounded-lg font-medium">
+                Complete Business Setup &rarr;
+              </Link>
+            </div>
+          ) : (
+          <>
           {error && (
             <div className="mb-6 p-4 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700">
               {error}
@@ -302,6 +326,8 @@ function NewVenueContent() {
               </button>
             </div>
           </form>
+          </>
+          )}
         </div>
       </main>
       <Footer />

@@ -4,9 +4,10 @@ import React, { useEffect, useState, useCallback } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
-import { fetchVenue, updateVenueStatus, fetchOperatingHours, setOperatingHours } from '@/lib/api/venues';
+import { fetchVenue, updateVenueStatus, publishVenue, fetchOperatingHours, setOperatingHours } from '@/lib/api/venues';
 import { fetchVenueGrounds } from '@/lib/api/grounds';
 import { Venue, Ground, OperatingHours, VenueStatus } from '@/types/venue';
+import { resolveVenueCoverImage } from '@/lib/venueVisuals';
 import Header from '@/components/ui/Header';
 import Footer from '@/components/ui/Footer';
 import { ClockIcon, PhoneIcon } from '@/components/ui/Icons';
@@ -28,6 +29,17 @@ function VenueDetailContent() {
   const [isSavingSchedule, setIsSavingSchedule] = useState(false);
   const [scheduleMessage, setScheduleMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [isUpdatingPublish, setIsUpdatingPublish] = useState(false);
+  const [launchNotice, setLaunchNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const sp = new URLSearchParams(window.location.search);
+      if (sp.get('launched') === '1') {
+        setLaunchNotice('Ground and hourly pricing saved! Your venue is now live on the player marketplace.');
+      }
+    }
+  }, []);
 
   const loadData = useCallback(async () => {
     setIsLoading(true);
@@ -87,6 +99,21 @@ function VenueDetailContent() {
     if (res.ok && res.data) {
       setVenue(res.data);
     }
+  };
+
+  const handleTogglePublished = async () => {
+    if (!venue) return;
+    setIsUpdatingPublish(true);
+    const res = await publishVenue(venue.id, !venue.published);
+    if (res.ok && res.data) {
+      setVenue(res.data);
+      setLaunchNotice(
+        res.data.published
+          ? 'Venue published to the player marketplace.'
+          : 'Venue hidden from player search.'
+      );
+    }
+    setIsUpdatingPublish(false);
   };
 
   const handleSaveSchedule = async (e: React.FormEvent) => {
@@ -155,7 +182,30 @@ function VenueDetailContent() {
             </p>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleTogglePublished}
+              disabled={isUpdatingPublish || (!venue.published && grounds.length === 0)}
+              title={
+                !venue.published && grounds.length === 0
+                  ? 'Add at least 1 active ground before publishing'
+                  : undefined
+              }
+              className={`text-xs px-3.5 py-2 rounded-lg font-semibold shadow-sm border transition-colors ${
+                venue.published
+                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                  : grounds.length === 0
+                  ? 'bg-gray-100 text-gray-400 border-gray-200 cursor-not-allowed'
+                  : 'bg-brand-600 text-white border-brand-600 hover:bg-brand-700'
+              }`}
+            >
+              {isUpdatingPublish
+                ? 'Updating...'
+                : venue.published
+                ? 'Published · Unpublish'
+                : 'Publish to Players'}
+            </button>
             <select
               value={venue.venueStatus}
               onChange={(e) => handleStatusChange(e.target.value as VenueStatus)}
@@ -178,6 +228,76 @@ function VenueDetailContent() {
             >
               Edit Details
             </Link>
+          </div>
+        </div>
+
+        {launchNotice && (
+          <div className="mb-5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-900 flex flex-wrap items-center justify-between gap-2">
+            <span>{launchNotice}</span>
+            {venue.published && grounds.length > 0 && (
+              <Link href={`/venues/${venue.id}`} className="font-bold text-emerald-800 hover:underline">
+                View Player Listing &rarr;
+              </Link>
+            )}
+          </div>
+        )}
+
+        {grounds.length === 0 ? (
+          <div className="mb-6 rounded-xl border border-amber-200 bg-amber-50 px-5 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-wider text-amber-800">Step 2 Required to Go Live</p>
+              <p className="text-sm font-medium text-amber-950 mt-0.5">
+                Add at least one Ground / Court with an hourly rate so players can find this venue and book time slots.
+              </p>
+            </div>
+            <Link
+              href={`/owner/venues/${venue.id}/grounds/new`}
+              className="btn-primary text-xs px-4 py-2.5 rounded-lg font-semibold whitespace-nowrap self-start sm:self-center"
+            >
+              + Add Ground &amp; Rate
+            </Link>
+          </div>
+        ) : !venue.published ? (
+          <div className="mb-6 rounded-xl border border-amber-200 bg-amber-50 px-5 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-wider text-amber-800">Ready to Publish</p>
+              <p className="text-sm font-medium text-amber-950 mt-0.5">
+                This venue has {grounds.length} ground{grounds.length === 1 ? '' : 's'} configured, but it is currently hidden from player search.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleTogglePublished}
+              disabled={isUpdatingPublish}
+              className="btn-primary text-xs px-4 py-2.5 rounded-lg font-semibold whitespace-nowrap self-start sm:self-center"
+            >
+              {isUpdatingPublish ? 'Publishing...' : 'Publish to Player Search'}
+            </button>
+          </div>
+        ) : null}
+
+        {/* Cover Preview Banner */}
+        <div className="relative h-44 sm:h-52 rounded-xl overflow-hidden border border-gray-200 shadow-sm mb-6 bg-slate-900">
+          <img
+            src={resolveVenueCoverImage(venue.coverImageUrl, grounds.map((g) => g.sport.code), venue.name, venue.description)}
+            alt={venue.name}
+            className="w-full h-full object-cover"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-slate-950/65 via-transparent to-transparent" />
+          <div className="absolute bottom-3 left-4 flex items-center gap-2 text-xs text-white font-medium">
+            <span className="px-2.5 py-0.5 rounded-full bg-slate-950/75">
+              {venue.published && grounds.length > 0 && venue.venueStatus === 'ACTIVE'
+                ? 'Visible on Player Marketplace'
+                : 'Hidden until ground & publish'}
+            </span>
+            {venue.published && grounds.length > 0 && venue.venueStatus === 'ACTIVE' && (
+              <Link
+                href={`/venues/${venue.id}`}
+                className="px-2.5 py-0.5 rounded-full bg-white/90 text-slate-900 hover:bg-white font-semibold"
+              >
+                Open Player View &rarr;
+              </Link>
+            )}
           </div>
         </div>
 

@@ -16,6 +16,7 @@ import { useAuthContext } from '@/providers/AuthProvider';
 import { AvailabilityGrid } from '@/components/availability/AvailabilityGrid';
 import { AvailabilityLegend } from '@/components/availability/AvailabilityLegend';
 import { DateSelector } from '@/components/availability/DateSelector';
+import { resolveVenueCoverImage } from '@/lib/venueVisuals';
 import { BuildingVenueIcon, MapPinIcon, PhoneIcon } from '@/components/ui/Icons';
 
 function formatDateParam(d: Date): string {
@@ -198,18 +199,17 @@ export default function VenueDetailPage() {
 
         {/* Cover image */}
         <div className="relative h-64 sm:h-72 rounded-2xl overflow-hidden bg-gradient-to-br from-brand-100 to-brand-200 shadow-md border border-slate-200/70 group">
-          {venue.coverImageUrl && !imgError ? (
-            <img
-              src={venue.coverImageUrl}
-              alt={venue.venueName}
-              onError={() => setImgError(true)}
-              className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-500 ease-out"
-            />
-          ) : (
-            <div className="w-full h-full flex items-center justify-center bg-slate-100 text-slate-400">
-              <BuildingVenueIcon className="w-14 h-14" />
-            </div>
-          )}
+          <img
+            src={resolveVenueCoverImage(
+              imgError ? null : venue.coverImageUrl,
+              venue.supportedSports,
+              venue.venueName,
+              venue.description
+            )}
+            alt={venue.venueName}
+            onError={() => setImgError(true)}
+            className="w-full h-full object-cover group-hover:scale-[1.02] transition-transform duration-500 ease-out"
+          />
         </div>
 
         {/* Venue Overview (Clean Full-Width, Zero Redundant Sidebar) */}

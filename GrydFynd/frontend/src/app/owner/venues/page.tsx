@@ -9,6 +9,7 @@ import { Venue } from '@/types/venue';
 import { TenantMembership } from '@/types/auth';
 import Header from '@/components/ui/Header';
 import Footer from '@/components/ui/Footer';
+import { resolveVenueCoverImage } from '@/lib/venueVisuals';
 import {
   ArrowRightIcon,
   BuildingVenueIcon,
@@ -17,18 +18,6 @@ import {
   PlusIcon,
 } from '@/components/ui/Icons';
 import { StatusPill } from '@/components/ui/StatusPill';
-
-function resolveVenueVisual(venue: Venue): string {
-  const hay = `${venue.name} ${venue.slug}`.toLowerCase();
-  if (hay.includes('aquatic') || hay.includes('swim') || hay.includes('pool')) return '/images/arena-aquatics.jpg';
-  if (hay.includes('badminton') || hay.includes('racquet') || hay.includes('smash')) return '/images/arena-badminton.jpg';
-  if (hay.includes('pickle')) return '/images/arena-pickleball.jpg';
-  if (hay.includes('tennis') || hay.includes('clay')) return '/images/arena-tennis.jpg';
-  if (hay.includes('hoop') || hay.includes('basket')) return '/images/arena-basketball.jpg';
-  if (hay.includes('football') || hay.includes('soccer')) return '/images/arena-football.jpg';
-  if (hay.includes('cricket') || hay.includes('pavilion') || hay.includes('wankhede')) return '/images/arena-cricket.jpg';
-  return '/images/arena-multisport.jpg';
-}
 
 function VenuesContent() {
   const { user } = useAuth();
@@ -102,18 +91,35 @@ function VenuesContent() {
               </select>
             )}
             <Link
-              href={`/owner/venues/new?tenantId=${selectedTenantId}`}
+              href={
+                memberships.length > 0
+                  ? `/owner/venues/new?tenantId=${selectedTenantId}`
+                  : '/owner/onboarding'
+              }
               className="btn-primary inline-flex items-center gap-1.5 text-xs px-4 py-2.5 rounded-xl font-semibold shadow-sm"
             >
               <PlusIcon className="w-3.5 h-3.5" />
-              Add New Venue
+              {memberships.length > 0 ? 'Add New Venue' : 'Set Up Business First'}
             </Link>
           </div>
         </div>
 
         {/* Venues Grid */}
         <div className="mt-7">
-          {isLoading ? (
+          {memberships.length === 0 ? (
+            <div className="bg-white border border-dashed border-slate-300 rounded-2xl p-12 text-center">
+              <div className="w-12 h-12 bg-brand-50 text-brand-600 rounded-full flex items-center justify-center mx-auto mb-3">
+                <BuildingVenueIcon className="w-6 h-6" />
+              </div>
+              <h3 className="text-base font-semibold text-slate-900">Complete Your Facility Profile First</h3>
+              <p className="text-xs text-slate-500 max-w-sm mx-auto mt-1 mb-6">
+                Register your turf business details once so you can add venues, courts, pricing, and go live to players.
+              </p>
+              <Link href="/owner/onboarding" className="btn-primary text-xs px-5 py-2.5 rounded-xl">
+                Start Facility Setup &rarr;
+              </Link>
+            </div>
+          ) : isLoading ? (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               {[1, 2, 3].map((i) => (
                 <div key={i} className="h-72 rounded-2xl bg-slate-200 animate-pulse" />
@@ -145,11 +151,31 @@ function VenuesContent() {
                   <div>
                     <div className="relative h-36 bg-slate-900 overflow-hidden">
                       <img
-                        src={resolveVenueVisual(venue)}
+                        src={resolveVenueCoverImage(
+                          venue.coverImageUrl,
+                          null,
+                          venue.name,
+                          venue.description
+                        )}
                         alt={venue.name}
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                       />
                       <div className="absolute inset-0 bg-gradient-to-t from-slate-950/65 via-slate-900/15 to-transparent" />
+                      <div className="absolute top-3 left-3">
+                        {venue.groundCount === 0 ? (
+                          <span className="inline-flex items-center rounded-full bg-amber-50/95 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-800 shadow-sm">
+                            Needs Ground
+                          </span>
+                        ) : venue.published && venue.venueStatus === 'ACTIVE' ? (
+                          <span className="inline-flex items-center rounded-full bg-emerald-50/95 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-emerald-800 shadow-sm">
+                            Live to Players
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center rounded-full bg-slate-100/95 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-slate-700 shadow-sm">
+                            Unpublished
+                          </span>
+                        )}
+                      </div>
                       <div className="absolute top-3 right-3">
                         <StatusPill value={venue.venueStatus} className="shadow-sm bg-white/95" />
                       </div>

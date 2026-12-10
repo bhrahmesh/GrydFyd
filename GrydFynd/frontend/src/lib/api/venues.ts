@@ -61,6 +61,16 @@ export async function updateVenueStatus(
   });
 }
 
+export async function publishVenue(
+  venueId: string,
+  published: boolean
+): Promise<ApiResponse<Venue>> {
+  return apiFetch<Venue>(`/api/v1/venues/${venueId}/publish`, {
+    method: 'PATCH',
+    body: JSON.stringify({ published }),
+  });
+}
+
 export async function fetchOperatingHours(venueId: string): Promise<ApiResponse<OperatingHours[]>> {
   return apiFetch<OperatingHours[]>(`/api/v1/venues/${venueId}/operating-hours`);
 }

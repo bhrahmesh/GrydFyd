@@ -3,7 +3,8 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { VenueSummaryDto } from '@/lib/api/discovery';
-import { BuildingVenueIcon, ClockIcon, MapPinIcon } from '@/components/ui/Icons';
+import { resolveVenueCoverImage } from '@/lib/venueVisuals';
+import { ClockIcon, MapPinIcon } from '@/components/ui/Icons';
 
 interface VenueCardProps {
   venue: VenueSummaryDto;
@@ -46,18 +47,17 @@ export default function VenueCard({ venue, filterContext }: VenueCardProps) {
     <Link href={href} className="group card-interactive block overflow-hidden">
       {/* Cover Image */}
       <div className="relative h-48 bg-slate-100 overflow-hidden">
-        {venue.coverImageUrl && !imgError ? (
-          <img
-            src={venue.coverImageUrl}
-            alt={venue.venueName}
-            onError={() => setImgError(true)}
-            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 ease-out"
-          />
-        ) : (
-          <div className="w-full h-full flex items-center justify-center bg-slate-100 text-slate-400">
-            <BuildingVenueIcon className="w-10 h-10" />
-          </div>
-        )}
+        <img
+          src={resolveVenueCoverImage(
+            imgError ? null : venue.coverImageUrl,
+            venue.supportedSports,
+            venue.venueName,
+            venue.description
+          )}
+          alt={venue.venueName}
+          onError={() => setImgError(true)}
+          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500 ease-out"
+        />
         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-slate-950/55 to-transparent" />
 
         {/* Sport badges */}
