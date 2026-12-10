@@ -31,9 +31,8 @@ declare global {
   }
 }
 
-function formatPaise(paise: number): string {
-  return `₹${(paise / 100).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
-}
+import { formatPaise } from '@/lib/calendar/timezone';
+import { formatStatusLabel } from '@/lib/formatLabels';
 
 function generateIdempotencyKey(bookingId: string): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -836,7 +835,7 @@ function CheckoutContent() {
                     {paymentStatus && paymentStatus.payments.length > 0 && (
                       <p className="text-xs text-green-700 mt-1">
                         Paid {formatPaise(paymentStatus.paidPaise)} via{' '}
-                        {paymentStatus.payments[0].paymentMethod}
+                        {formatStatusLabel(paymentStatus.payments[0].paymentMethod)}
                       </p>
                     )}
                     {paymentStatus && (paymentStatus.refundedPaise ?? 0) > 0 && (
