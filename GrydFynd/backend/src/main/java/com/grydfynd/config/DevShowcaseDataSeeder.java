@@ -294,6 +294,28 @@ public class DevShowcaseDataSeeder implements ApplicationRunner {
             }
         }
 
+        // Cancelled Walk-in Cash booking -> produces REQUESTED STAFF_RECORDED refund ready for Owner payout
+        if (chennaiBasketball != null && bookingDetailsRepository.findByBookingReference("GF-SHW107").isEmpty()) {
+            try {
+                createDirectBookingBlock(
+                        chennaiBasketball, staff, "Neha Kulkarni", "+919840123456", "neha.k@example.in",
+                        d4, 19, "GF-SHW107", BookingSource.WALK_IN,
+                        PaymentMethod.CASH, true, "Walk-in evening court booking (Paid cash)");
+                bookingDetailsRepository.findByBookingReference("GF-SHW107").ifPresent(b7 -> {
+                    try {
+                        cancellationService.cancelReservationByTenantActor(
+                                tenantId, b7.getReservation().getId(), owner.getId(),
+                                "Customer requested cash refund due to travel",
+                                null);
+                    } catch (Exception ex) {
+                        log.warn("Showcase offline refund seed warning: {}", ex.getMessage());
+                    }
+                });
+            } catch (Exception ex) {
+                log.warn("Showcase GF-SHW107 seed warning: {}", ex.getMessage());
+            }
+        }
+
         // Today blocks on Capital Aquatics & Multi-Sport Arena (first venue alphabetically on Calendar)
         if (bookingDetailsRepository.findByBookingReference("GF-SHW201").isEmpty()) {
             Ground pool = findGroundByName("capital-aquatics-arena-delhi", "Olympic 50m Heated Lap Pool");
@@ -632,7 +654,7 @@ public class DevShowcaseDataSeeder implements ApplicationRunner {
             pr.setPaymentMethod(PaymentMethod.SIMULATED_GATEWAY);
             pr.setVerificationType(PaymentVerificationType.SIMULATED_DEV);
             pr.setPaymentRecordStatus(PaymentRecordStatus.RECORDED);
-            pr.setGatewayName("RAZORPAY");
+            pr.setGatewayName("SIMULATED_DEV");
             pr.setGatewayOrderId("order_dev_" + ref);
             pr.setGatewayPaymentId("pay_dev_" + ref);
             pr.setGatewayMethod("upi");

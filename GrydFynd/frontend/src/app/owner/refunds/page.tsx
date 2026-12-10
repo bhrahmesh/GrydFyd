@@ -13,10 +13,12 @@ import {
   retryFailedRefund,
   reconcileRefund,
   settleOfflineRefund,
+  recordOfflineRefund,
 } from '@/lib/api/refunds';
 import type {
   CancellationPolicyConfig,
   RefundItem,
+  RefundReason,
   RefundStatus,
 } from '@/types/payment';
 import type { TenantMembership } from '@/types/auth';
@@ -53,14 +55,17 @@ function OwnerRefundsContent() {
   const [actionMsg, setActionMsg] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  // Settle offline modal state
+  // Settle offline modal state ('settle_pending' for REQUESTED STAFF_RECORDED, 'fallback_new' for FAILED gateway fallback)
   const [settlingRefund, setSettlingRefund] = useState<RefundItem | null>(null);
+  const [settleMode, setSettleMode] = useState<'settle_pending' | 'fallback_new'>('settle_pending');
+  const [settleMethod, setSettleMethod] = useState<'CASH' | 'UPI_OFFLINE'>('CASH');
   const [settleRef, setSettleRef] = useState('');
   const [settleNotes, setSettleNotes] = useState('');
 
   // Cancellation Policy modal/panel state
   const [showPolicyModal, setShowPolicyModal] = useState(false);
   const [policy, setPolicy] = useState<CancellationPolicyConfig | null>(null);
+  const [loadingPolicy, setLoadingPolicy] = useState(false);
   const [savingPolicy, setSavingPolicy] = useState(false);
 
   useEffect(() => {
@@ -95,9 +100,23 @@ function OwnerRefundsContent() {
     setLoading(false);
   }, [selectedTenantId, statusFilter, methodFilter, user, memberships.length]);
 
+  const loadPolicy = useCallback(async () => {
+    if (!selectedTenantId) return;
+    setLoadingPolicy(true);
+    const res = await fetchTenantCancellationPolicy(selectedTenantId);
+    if (res.ok && res.data) {
+      setPolicy(res.data);
+    }
+    setLoadingPolicy(false);
+  }, [selectedTenantId]);
+
   useEffect(() => {
     loadRefunds();
   }, [loadRefunds]);
+
+  useEffect(() => {
+    loadPolicy();
+  }, [loadPolicy]);
 
   const openPolicyEditor = async () => {
     if (!selectedTenantId) return;
@@ -113,6 +132,17 @@ function OwnerRefundsContent() {
   const handleSavePolicy = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!policy || !selectedTenantId) return;
+    if (Number(policy.tier1MinHours) <= Number(policy.tier2MinHours)) {
+      setError('Tier 1 minimum hours must be strictly greater than Tier 2 minimum hours.');
+      return;
+    }
+    if (
+      Number(policy.tier1RefundBps) < Number(policy.tier2RefundBps) ||
+      Number(policy.tier2RefundBps) < Number(policy.tier3RefundBps)
+    ) {
+      setError('Refund percentages must decrease across tiers (Tier 1 ≥ Tier 2 ≥ Tier 3).');
+      return;
+    }
     setSavingPolicy(true);
     setError(null);
     const res = await updateTenantCancellationPolicy(selectedTenantId, {
@@ -139,12 +169,19 @@ function OwnerRefundsContent() {
   const handleReconcile = async (refundId: string) => {
     setBusyId(refundId);
     setActionMsg(null);
+    setError(null);
     const res = await reconcileRefund(selectedTenantId, refundId);
     if (res.ok && res.data) {
-      setActionMsg(`Reconciled ${res.data.refundReference}: status is now ${res.data.refundStatus}.`);
+      if (res.data.refundStatus === 'FAILED') {
+        setError(
+          `Refund ${res.data.refundReference} could not be processed by gateway: ${res.data.failureReason || 'Gateway rejected'}`
+        );
+      } else {
+        setActionMsg(`Processed / reconciled ${res.data.refundReference}: status is now ${res.data.refundStatus}.`);
+      }
       await loadRefunds();
     } else if (!res.ok) {
-      setError(res.error ?? 'Reconcile failed');
+      setError(res.error ?? 'Refund dispatch / reconcile failed');
     }
     setBusyId(null);
   };
@@ -152,12 +189,19 @@ function OwnerRefundsContent() {
   const handleRetry = async (refundId: string) => {
     setBusyId(refundId);
     setActionMsg(null);
+    setError(null);
     const res = await retryFailedRefund(selectedTenantId, refundId, {
       notes: 'Retry initiated from Owner Refunds Console',
       dispatchImmediately: true,
     });
     if (res.ok && res.data) {
-      setActionMsg(`Created retry refund ${res.data.refundReference} (${res.data.refundStatus}).`);
+      if (res.data.refundStatus === 'FAILED') {
+        setError(
+          `Created retry refund ${res.data.refundReference} (FAILED): ${res.data.failureReason || 'Gateway rejected — use Settle Offline if paying manually.'}`
+        );
+      } else {
+        setActionMsg(`Created retry refund ${res.data.refundReference} (${res.data.refundStatus}).`);
+      }
       await loadRefunds();
     } else if (!res.ok) {
       setError(res.error ?? 'Retry failed');
@@ -169,11 +213,32 @@ function OwnerRefundsContent() {
     e.preventDefault();
     if (!settlingRefund) return;
     setBusyId(settlingRefund.refundId);
-    const res = await settleOfflineRefund(selectedTenantId, settlingRefund.refundId, {
-      method: settlingRefund.refundMethod === 'UPI_OFFLINE' ? 'UPI_OFFLINE' : 'CASH',
-      externalTransactionRef: settleRef.trim() || undefined,
-      notes: settleNotes.trim() || undefined,
-    });
+    setError(null);
+    setActionMsg(null);
+
+    const res =
+      settleMode === 'fallback_new' && settlingRefund.bookingId && settlingRefund.paymentRecordId
+        ? await recordOfflineRefund(
+            selectedTenantId,
+            {
+              bookingId: settlingRefund.bookingId,
+              paymentRecordId: settlingRefund.paymentRecordId,
+              amountPaise: settlingRefund.amountPaise,
+              method: settleMethod,
+              reason: settlingRefund.refundReason as RefundReason,
+              externalTransactionRef: settleRef.trim() || undefined,
+              notes:
+                settleNotes.trim() ||
+                `Manual offline settlement for failed refund ${settlingRefund.refundReference}`,
+            },
+            `offline-fallback-${settlingRefund.refundId}-${Date.now()}`
+          )
+        : await settleOfflineRefund(selectedTenantId, settlingRefund.refundId, {
+            method: settleMethod,
+            externalTransactionRef: settleRef.trim() || undefined,
+            notes: settleNotes.trim() || undefined,
+          });
+
     setBusyId(null);
     if (res.ok && res.data) {
       setActionMsg(`Settled offline refund ${res.data.refundReference} (${res.data.refundStatus}).`);
@@ -188,10 +253,25 @@ function OwnerRefundsContent() {
 
   const activeMembership = memberships.find((m) => m.tenantId === selectedTenantId);
   const canEditPolicy =
-    activeMembership?.role === 'VENUE_OWNER' || user?.globalRoles?.includes('PLATFORM_ADMIN');
+    activeMembership?.role === 'VENUE_OWNER' || Boolean(user?.globalRoles?.includes('PLATFORM_ADMIN'));
   const isAdminOrFinance =
     user?.globalRoles?.includes('PLATFORM_ADMIN') ||
     user?.globalRoles?.includes('FINANCE_MANAGER');
+
+  // Track payments already settled/in-flight so duplicate retry/offline buttons aren't offered on superseded FAILED rows
+  const activeOrSettledPaymentIds = useMemo(
+    () =>
+      new Set(
+        refunds
+          .filter(
+            (r) =>
+              r.paymentRecordId &&
+              ['PROCESSED', 'PROCESSING', 'REQUESTED', 'RECONCILIATION_REQUIRED'].includes(r.refundStatus)
+          )
+          .map((r) => r.paymentRecordId as string)
+      ),
+    [refunds]
+  );
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-50">
@@ -256,6 +336,72 @@ function OwnerRefundsContent() {
             {actionMsg}
           </div>
         )}
+
+        {/* Tenant Refund & Cancellation Policy Summary Card */}
+        <section
+          aria-label="Refund and cancellation policy"
+          className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <div className="flex items-center gap-2">
+                <h2 className="text-sm font-bold text-slate-900">
+                  {policy ? policy.policyName : 'Cancellation & Refund Policy'}
+                </h2>
+                {policy && (
+                  <span className="rounded-full bg-brand-50 border border-brand-200 px-2 py-0.5 text-[10px] font-semibold text-brand-700">
+                    v{policy.version}
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Controls how much customers are refunded when cancelling online or offline bookings. Edits apply to new bookings only.
+              </p>
+            </div>
+            {!canEditPolicy && (
+              <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-medium text-slate-600">
+                View Only (Turf Owner edits policy)
+              </span>
+            )}
+          </div>
+
+          {loadingPolicy && !policy ? (
+            <p className="text-xs text-slate-400">Loading facility refund policy...</p>
+          ) : policy ? (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3">
+                <p className="text-[11px] font-semibold text-emerald-800">
+                  {policy.tier1MinHours}+ hours before slot
+                </p>
+                <p className="text-lg font-bold text-emerald-950 mt-0.5">
+                  {Math.round(policy.tier1RefundBps / 100)}% Refund
+                </p>
+              </div>
+              <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3">
+                <p className="text-[11px] font-semibold text-amber-800">
+                  {policy.tier2MinHours} – {policy.tier1MinHours} hours before slot
+                </p>
+                <p className="text-lg font-bold text-amber-950 mt-0.5">
+                  {Math.round(policy.tier2RefundBps / 100)}% Refund
+                </p>
+              </div>
+              <div className="rounded-xl border border-rose-200 bg-rose-50/70 p-3">
+                <p className="text-[11px] font-semibold text-rose-800">
+                  Under {policy.tier2MinHours} hours before slot
+                </p>
+                <p className="text-lg font-bold text-rose-950 mt-0.5">
+                  {Math.round(policy.tier3RefundBps / 100)}% Refund
+                </p>
+              </div>
+              <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-3">
+                <p className="text-[11px] font-semibold text-blue-800">Venue-Cancelled Slot</p>
+                <p className="text-lg font-bold text-blue-950 mt-0.5">
+                  {Math.round(policy.venueForcedRefundBps / 100)}% Refund
+                </p>
+              </div>
+            </div>
+          ) : null}
+        </section>
 
         {/* Filter Bar */}
         <div className="bg-white rounded-xl border border-gray-200 p-4 flex flex-wrap items-center gap-3 text-xs">
@@ -357,19 +503,36 @@ function OwnerRefundsContent() {
                     <td className="py-3 px-4 text-gray-700">{r.refundReason}</td>
                     <td className="py-3 px-4">
                       <StatusPill value={r.refundStatus} />
+                      {r.refundStatus === 'FAILED' && r.failureReason && (
+                        <div className="text-[10px] text-red-600 mt-1 max-w-[200px]">
+                          {r.failureReason}
+                        </div>
+                      )}
                     </td>
-                    <td className="py-3 px-4 text-right space-x-2">
+                    <td className="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
                       {r.verificationType === 'STAFF_RECORDED' && r.refundStatus === 'REQUESTED' && (
                         <button
                           type="button"
                           onClick={() => {
                             setSettlingRefund(r);
+                            setSettleMode('settle_pending');
+                            setSettleMethod(r.refundMethod === 'UPI_OFFLINE' ? 'UPI_OFFLINE' : 'CASH');
                             setSettleRef('');
                             setSettleNotes('');
                           }}
                           className="rounded bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700"
                         >
                           Record Payout
+                        </button>
+                      )}
+                      {r.verificationType !== 'STAFF_RECORDED' && r.refundStatus === 'REQUESTED' && (
+                        <button
+                          type="button"
+                          disabled={busyId === r.refundId}
+                          onClick={() => handleReconcile(r.refundId)}
+                          className="rounded bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                        >
+                          Process Refund
                         </button>
                       )}
                       {(r.refundStatus === 'PROCESSING' || r.refundStatus === 'RECONCILIATION_REQUIRED') && (
@@ -382,19 +545,47 @@ function OwnerRefundsContent() {
                           Reconcile
                         </button>
                       )}
-                      {r.refundStatus === 'FAILED' && r.verificationType !== 'STAFF_RECORDED' && (
-                        <button
-                          type="button"
-                          disabled={busyId === r.refundId}
-                          onClick={() => handleRetry(r.refundId)}
-                          className="rounded bg-amber-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
-                        >
-                          Retry Refund
-                        </button>
-                      )}
+                      {r.refundStatus === 'FAILED' &&
+                        (!r.paymentRecordId || !activeOrSettledPaymentIds.has(r.paymentRecordId)) && (
+                          <>
+                            {r.verificationType !== 'STAFF_RECORDED' && (
+                              <button
+                                type="button"
+                                disabled={busyId === r.refundId}
+                                onClick={() => handleRetry(r.refundId)}
+                                className="rounded bg-amber-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+                              >
+                                Retry Refund
+                              </button>
+                            )}
+                            {r.bookingId && r.paymentRecordId && (
+                              <button
+                                type="button"
+                                disabled={busyId === r.refundId}
+                                onClick={() => {
+                                  setSettlingRefund(r);
+                                  setSettleMode('fallback_new');
+                                  setSettleMethod('CASH');
+                                  setSettleRef('');
+                                  setSettleNotes('');
+                                }}
+                                className="rounded bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                              >
+                                Settle Offline
+                              </button>
+                            )}
+                          </>
+                        )}
+                      {r.refundStatus === 'FAILED' &&
+                        r.paymentRecordId &&
+                        activeOrSettledPaymentIds.has(r.paymentRecordId) && (
+                          <span className="inline-block rounded bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-600">
+                            Settled
+                          </span>
+                        )}
                       <Link
                         href={`/owner/refunds/${r.refundId}?tenantId=${selectedTenantId}`}
-                        className="rounded border border-gray-300 px-2.5 py-1 text-[11px] font-semibold text-gray-700 hover:bg-gray-100"
+                        className="inline-block rounded border border-gray-300 px-2.5 py-1 text-[11px] font-semibold text-gray-700 hover:bg-gray-100"
                       >
                         Inspect
                       </Link>
@@ -416,18 +607,32 @@ function OwnerRefundsContent() {
             className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-xl space-y-3 text-xs"
           >
             <h3 className="text-base font-bold text-gray-900">
-              Confirm Offline Refund Payout ({formatPaise(settlingRefund.amountPaise)})
+              {settleMode === 'fallback_new'
+                ? `Manual Offline Payout (${formatPaise(settlingRefund.amountPaise)})`
+                : `Confirm Offline Refund Payout (${formatPaise(settlingRefund.amountPaise)})`}
             </h3>
             <p className="text-gray-600">
-              Reference: <span className="font-mono font-semibold">{settlingRefund.refundReference}</span> ({settlingRefund.refundMethod})
+              Reference: <span className="font-mono font-semibold">{settlingRefund.refundReference}</span>
+              {settleMode === 'fallback_new' && ' (Settling via Cash / Offline UPI fallback)'}
             </p>
             <div>
+              <label className="block font-semibold text-gray-700 mb-1">Payout Method</label>
+              <select
+                value={settleMethod}
+                onChange={(e) => setSettleMethod(e.target.value as 'CASH' | 'UPI_OFFLINE')}
+                className="w-full rounded-lg border border-gray-300 px-3 py-2 bg-white"
+              >
+                <option value="CASH">Cash (at Venue Counter)</option>
+                <option value="UPI_OFFLINE">Offline UPI Transfer</option>
+              </select>
+            </div>
+            <div>
               <label className="block font-semibold text-gray-700 mb-1">
-                External / UPI Transaction Reference {settlingRefund.refundMethod === 'UPI_OFFLINE' ? '*' : '(optional)'}
+                External / UPI Transaction Reference {settleMethod === 'UPI_OFFLINE' ? '*' : '(optional)'}
               </label>
               <input
                 type="text"
-                required={settlingRefund.refundMethod === 'UPI_OFFLINE'}
+                required={settleMethod === 'UPI_OFFLINE'}
                 value={settleRef}
                 onChange={(e) => setSettleRef(e.target.value)}
                 placeholder="UTR / Cash voucher ref"
@@ -484,8 +689,61 @@ function OwnerRefundsContent() {
               </button>
             </div>
             <p className="text-gray-500">
-              Updates apply cleanly to new bookings only. Existing bookings remain governed by their immutable acquisition snapshot.
+              Updates apply cleanly to new bookings only. Existing bookings keep their original policy snapshot.
             </p>
+
+            <div>
+              <label className="block font-semibold text-gray-700 mb-1">Policy Name</label>
+              <input
+                type="text"
+                required
+                maxLength={100}
+                value={policy.policyName}
+                onChange={(e) => setPolicy({ ...policy, policyName: e.target.value })}
+                placeholder="e.g., Standard Turf Refund Policy"
+                className="w-full rounded-lg border border-gray-300 px-2.5 py-1.5"
+              />
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() =>
+                  setPolicy({
+                    ...policy,
+                    policyName: 'Standard Turf Refund Policy',
+                    tier1MinHours: 48,
+                    tier1RefundBps: 10000,
+                    tier2MinHours: 24,
+                    tier2RefundBps: 5000,
+                    tier3RefundBps: 0,
+                    venueForcedRefundBps: 10000,
+                  })
+                }
+                className="rounded border border-slate-300 bg-slate-50 px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+              >
+                Preset: Standard (48h 100% / 24h 50% / 0%)
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setPolicy({
+                    ...policy,
+                    policyName: 'Flexible Player Policy',
+                    tier1MinHours: 24,
+                    tier1RefundBps: 10000,
+                    tier2MinHours: 12,
+                    tier2RefundBps: 5000,
+                    tier3RefundBps: 2500,
+                    venueForcedRefundBps: 10000,
+                  })
+                }
+                className="rounded border border-slate-300 bg-slate-50 px-2 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+              >
+                Preset: Flexible (24h 100% / 12h 50% / 25%)
+              </button>
+            </div>
+
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block font-semibold text-gray-700 mb-1">Tier 1 Min Hours</label>
@@ -498,13 +756,18 @@ function OwnerRefundsContent() {
                 />
               </div>
               <div>
-                <label className="block font-semibold text-gray-700 mb-1">Tier 1 Refund (bps)</label>
+                <label className="block font-semibold text-gray-700 mb-1">Tier 1 Refund (%)</label>
                 <input
                   type="number"
                   min={0}
-                  max={10000}
-                  value={policy.tier1RefundBps}
-                  onChange={(e) => setPolicy({ ...policy, tier1RefundBps: Number(e.target.value) })}
+                  max={100}
+                  value={Math.round(policy.tier1RefundBps / 100)}
+                  onChange={(e) =>
+                    setPolicy({
+                      ...policy,
+                      tier1RefundBps: Math.min(10000, Math.max(0, Math.round(Number(e.target.value) * 100))),
+                    })
+                  }
                   className="w-full rounded-lg border border-gray-300 px-2.5 py-1.5"
                 />
               </div>
@@ -519,35 +782,50 @@ function OwnerRefundsContent() {
                 />
               </div>
               <div>
-                <label className="block font-semibold text-gray-700 mb-1">Tier 2 Refund (bps)</label>
+                <label className="block font-semibold text-gray-700 mb-1">Tier 2 Refund (%)</label>
                 <input
                   type="number"
                   min={0}
-                  max={10000}
-                  value={policy.tier2RefundBps}
-                  onChange={(e) => setPolicy({ ...policy, tier2RefundBps: Number(e.target.value) })}
+                  max={100}
+                  value={Math.round(policy.tier2RefundBps / 100)}
+                  onChange={(e) =>
+                    setPolicy({
+                      ...policy,
+                      tier2RefundBps: Math.min(10000, Math.max(0, Math.round(Number(e.target.value) * 100))),
+                    })
+                  }
                   className="w-full rounded-lg border border-gray-300 px-2.5 py-1.5"
                 />
               </div>
               <div>
-                <label className="block font-semibold text-gray-700 mb-1">Tier 3 (&lt; Tier 2) bps</label>
+                <label className="block font-semibold text-gray-700 mb-1">Late (&lt; Tier 2) Refund (%)</label>
                 <input
                   type="number"
                   min={0}
-                  max={10000}
-                  value={policy.tier3RefundBps}
-                  onChange={(e) => setPolicy({ ...policy, tier3RefundBps: Number(e.target.value) })}
+                  max={100}
+                  value={Math.round(policy.tier3RefundBps / 100)}
+                  onChange={(e) =>
+                    setPolicy({
+                      ...policy,
+                      tier3RefundBps: Math.min(10000, Math.max(0, Math.round(Number(e.target.value) * 100))),
+                    })
+                  }
                   className="w-full rounded-lg border border-gray-300 px-2.5 py-1.5"
                 />
               </div>
               <div>
-                <label className="block font-semibold text-gray-700 mb-1">Venue-Forced bps</label>
+                <label className="block font-semibold text-gray-700 mb-1">Venue-Cancelled Refund (%)</label>
                 <input
                   type="number"
                   min={0}
-                  max={10000}
-                  value={policy.venueForcedRefundBps}
-                  onChange={(e) => setPolicy({ ...policy, venueForcedRefundBps: Number(e.target.value) })}
+                  max={100}
+                  value={Math.round(policy.venueForcedRefundBps / 100)}
+                  onChange={(e) =>
+                    setPolicy({
+                      ...policy,
+                      venueForcedRefundBps: Math.min(10000, Math.max(0, Math.round(Number(e.target.value) * 100))),
+                    })
+                  }
                   className="w-full rounded-lg border border-gray-300 px-2.5 py-1.5"
                 />
               </div>

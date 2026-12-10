@@ -7,8 +7,14 @@ import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
 import { useAuth } from '@/hooks/useAuth';
 import Header from '@/components/ui/Header';
 import Footer from '@/components/ui/Footer';
-import { fetchTenantRefundDetail, reconcileRefund, retryFailedRefund } from '@/lib/api/refunds';
-import type { RefundDetailResponse } from '@/types/payment';
+import {
+  fetchTenantRefundDetail,
+  reconcileRefund,
+  retryFailedRefund,
+  settleOfflineRefund,
+  recordOfflineRefund,
+} from '@/lib/api/refunds';
+import type { RefundDetailResponse, RefundReason } from '@/types/payment';
 import { formatPaise } from '@/lib/calendar/timezone';
 
 function RefundDetailInner() {
@@ -64,15 +70,57 @@ function RefundDetailInner() {
     if (!tenantId || !detail) return;
     setBusy(true);
     setError(null);
+    setNotice(null);
     const res = await retryFailedRefund(tenantId, detail.refund.refundId, {
       notes: 'Manual retry from Refund Detail Inspector',
       dispatchImmediately: true,
     });
     if (res.ok && res.data) {
-      setNotice(`Retry created as ${res.data.refundReference} (${res.data.refundStatus}).`);
+      if (res.data.refundStatus === 'FAILED') {
+        setError(
+          `Retry ${res.data.refundReference} failed: ${res.data.failureReason || 'Gateway rejected — use Settle Offline Cash if paying manually.'}`
+        );
+      } else {
+        setNotice(`Retry created as ${res.data.refundReference} (${res.data.refundStatus}).`);
+      }
       await load();
     } else if (!res.ok) {
       setError(res.error ?? 'Retry failed');
+    }
+    setBusy(false);
+  };
+
+  const handleSettleOfflineDetail = async () => {
+    if (!tenantId || !detail) return;
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    const r = detail.refund;
+    const res =
+      r.verificationType === 'STAFF_RECORDED' && r.refundStatus === 'REQUESTED'
+        ? await settleOfflineRefund(tenantId, r.refundId, {
+            method: r.refundMethod === 'UPI_OFFLINE' ? 'UPI_OFFLINE' : 'CASH',
+            notes: 'Settled from Refund Detail Inspector',
+          })
+        : r.bookingId && r.paymentRecordId
+          ? await recordOfflineRefund(
+              tenantId,
+              {
+                bookingId: r.bookingId,
+                paymentRecordId: r.paymentRecordId,
+                amountPaise: r.amountPaise,
+                method: 'CASH',
+                reason: r.refundReason as RefundReason,
+                notes: `Manual offline Cash fallback for ${r.refundReference}`,
+              },
+              `detail-offline-${r.refundId}-${Date.now()}`
+            )
+          : { ok: false as const, error: 'Missing booking or payment record reference.' };
+    if (res.ok && res.data) {
+      setNotice(`Settled offline refund ${res.data.refundReference} (${res.data.refundStatus}).`);
+      await load();
+    } else if (!res.ok) {
+      setError(res.error ?? 'Failed to settle offline refund');
     }
     setBusy(false);
   };
@@ -114,6 +162,26 @@ function RefundDetailInner() {
                 <span className="rounded-full bg-gray-100 px-3 py-1 text-xs font-bold text-gray-800">
                   {detail.refund.refundStatus}
                 </span>
+                {(detail.refund.refundStatus === 'REQUESTED' && detail.refund.verificationType === 'STAFF_RECORDED') && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={handleSettleOfflineDetail}
+                    className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                  >
+                    Record Payout (Cash)
+                  </button>
+                )}
+                {(detail.refund.refundStatus === 'REQUESTED' && detail.refund.verificationType !== 'STAFF_RECORDED') && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={handleReconcile}
+                    className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                  >
+                    Process Refund
+                  </button>
+                )}
                 {(detail.refund.refundStatus === 'PROCESSING' ||
                   detail.refund.refundStatus === 'RECONCILIATION_REQUIRED') && (
                   <button
@@ -126,14 +194,26 @@ function RefundDetailInner() {
                   </button>
                 )}
                 {detail.refund.refundStatus === 'FAILED' && detail.refund.verificationType !== 'STAFF_RECORDED' && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={handleRetry}
-                    className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
-                  >
-                    Create Retry Refund
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={handleRetry}
+                      className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+                    >
+                      Create Retry Refund
+                    </button>
+                    {detail.paymentRemainingRefundablePaise >= detail.refund.amountPaise && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={handleSettleOfflineDetail}
+                        className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
+                      >
+                        Settle Offline (Cash)
+                      </button>
+                    )}
+                  </>
                 )}
               </div>
             </div>

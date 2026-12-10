@@ -13,6 +13,10 @@ import com.grydfynd.tenant.dto.TenantCreateRequest;
 import com.grydfynd.tenant.dto.TenantMemberResponse;
 import com.grydfynd.tenant.dto.TenantResponse;
 import com.grydfynd.tenant.dto.UpdateStaffPermissionsRequest;
+import com.grydfynd.payment.entity.CancellationPolicy;
+import com.grydfynd.payment.enums.CancellationCalculationBasis;
+import com.grydfynd.payment.enums.RefundAllocationStrategy;
+import com.grydfynd.payment.repository.CancellationPolicyRepository;
 import com.grydfynd.tenant.entity.StaffGroundAssignment;
 import com.grydfynd.tenant.entity.Tenant;
 import com.grydfynd.tenant.entity.TenantMembership;
@@ -38,6 +42,7 @@ public class TenantService {
     private final StaffGroundAssignmentRepository staffGroundAssignmentRepository;
     private final GroundRepository groundRepository;
     private final UserRepository userRepository;
+    private final CancellationPolicyRepository cancellationPolicyRepository;
     private final ApplicationEventPublisher eventPublisher;
 
     public TenantService(TenantRepository tenantRepository,
@@ -45,12 +50,14 @@ public class TenantService {
                          StaffGroundAssignmentRepository staffGroundAssignmentRepository,
                          GroundRepository groundRepository,
                          UserRepository userRepository,
+                         CancellationPolicyRepository cancellationPolicyRepository,
                          ApplicationEventPublisher eventPublisher) {
         this.tenantRepository = tenantRepository;
         this.tenantMembershipRepository = tenantMembershipRepository;
         this.staffGroundAssignmentRepository = staffGroundAssignmentRepository;
         this.groundRepository = groundRepository;
         this.userRepository = userRepository;
+        this.cancellationPolicyRepository = cancellationPolicyRepository;
         this.eventPublisher = eventPublisher;
     }
 
@@ -76,6 +83,23 @@ public class TenantService {
         if (!user.getGlobalRoles().contains(RoleType.VENUE_OWNER)) {
             user.getGlobalRoles().add(RoleType.VENUE_OWNER);
             userRepository.save(user);
+        }
+
+        if (cancellationPolicyRepository.findByTenantId(savedTenant.getId()).isEmpty()) {
+            CancellationPolicy policy = new CancellationPolicy();
+            policy.setTenant(savedTenant);
+            policy.setPolicyName("Standard Turf Refund Policy");
+            policy.setVersion(1);
+            policy.setTier1MinHours(48);
+            policy.setTier1RefundBps(10000);
+            policy.setTier2MinHours(24);
+            policy.setTier2RefundBps(5000);
+            policy.setTier3RefundBps(0);
+            policy.setVenueForcedRefundBps(10000);
+            policy.setCalculationBasis(CancellationCalculationBasis.COLLECTED_PERCENT);
+            policy.setAllocationStrategy(RefundAllocationStrategy.GATEWAY_FIRST_MOST_RECENT);
+            policy.setUpdatedByUser(user);
+            cancellationPolicyRepository.save(policy);
         }
 
         return mapToTenantResponse(savedTenant);

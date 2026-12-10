@@ -180,6 +180,29 @@ public class DevMarketplaceSeeder implements ApplicationRunner {
             }
         }
         seededCount += ensureCustomTenantArenas("Greenfield Sports Arena", sports, amenities);
+        // Ensure every active tenant has a default generic cancellation/refund policy row
+        jdbc.update("""
+                INSERT INTO cancellation_policies (
+                    id, tenant_id, policy_name, version,
+                    tier1_min_hours, tier1_refund_bps,
+                    tier2_min_hours, tier2_refund_bps,
+                    tier3_refund_bps, venue_forced_refund_bps,
+                    calculation_basis, allocation_strategy,
+                    effective_from, created_at, updated_at
+                )
+                SELECT
+                    uuid_generate_v4(), t.id, 'Standard Turf Refund Policy', 1,
+                    48, 10000,
+                    24, 5000,
+                    0, 10000,
+                    'COLLECTED_PERCENT', 'GATEWAY_FIRST_MOST_RECENT',
+                    now(), now(), now()
+                FROM tenants t
+                WHERE t.deleted_at IS NULL
+                  AND NOT EXISTS (
+                      SELECT 1 FROM cancellation_policies cp WHERE cp.tenant_id = t.id
+                  )
+                """, new MapSqlParameterSource());
         log.info("DevMarketplaceSeeder completed (newArenasSeeded={}, publishedVenuesTotal={})",
                 seededCount,
                 jdbc.queryForObject("SELECT COUNT(*) FROM venues WHERE is_published = TRUE AND deleted_at IS NULL",
